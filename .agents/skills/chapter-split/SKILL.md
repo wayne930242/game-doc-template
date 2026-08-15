@@ -24,7 +24,7 @@ Freeze source pages, style decisions, existing map and docs tree. Dispatch the w
 
 Use source TOC/subheadings; keep top-level routes stable and put subdivisions in nested `files` paths such as `equipment/weapons`. Numbered parts are valid only for actual source headings. Without trustworthy subheadings, retain the oversized chapter and flag it. Collapse a thin landing plus one real page; single-page sections become direct links, not one-item groups.
 
-Before finalizing, ask for a decision on unresolved critical topology or wordcount issues. Report every TOC `risk_notes` entry in zh-TW even without `unresolved_critical`: an unavoidable table/list cut needs an explicit tradeoff.
+Before finalizing, ask for a decision on unresolved critical topology or wordcount issues. Report every `risk_notes` entry from the wordcount result (which carries the TOC planner’s forward) in zh-TW even without `unresolved_critical`: an unavoidable table/list cut needs an explicit tradeoff.
 
 ### 3. Finalize the map
 For one PDF write the approved config directly. For multiple PDFs finalize `chapters_<name>.json` per source using the agreed slug, title and order, then merge:
@@ -68,4 +68,4 @@ Return the map and validated docs. `init-doc` resumes at progress tracking; manu
 | --- | --- | --- | --- |
 | Topology | [Topology brief](split-topology-planner-prompt.md) | `<DRAFT_TOPOLOGY_PATH>` | Grouping decisions, singleton risks, critical issues |
 | TOC | [TOC brief](split-planner-prompt.md) | `<DRAFT_CONFIG_PATH>` | TOC-aligned config, evidence, boundary risks |
-| Wordcount | [Wordcount brief](split-wordcount-planner-prompt.md) | Same `<DRAFT_CONFIG_PATH>` after TOC returns | Rebalanced config, estimates, exceptions, critical issues |
+| Wordcount | [Wordcount brief](split-wordcount-planner-prompt.md) | Same `<DRAFT_CONFIG_PATH>` after TOC returns | Rebalanced config, estimates, exceptions, boundary risks, critical issues |
