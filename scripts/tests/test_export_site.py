@@ -168,6 +168,12 @@ class TestBasePathConfig:
         with pytest.raises(ExportError, match="generate_nav"):
             assert_config_synced(CONFIG, blog_style())
 
+    def test_sync_check_fails_on_hand_managed_base(self):
+        config = CONFIG.replace("defineConfig({\n", "defineConfig({\n  base: '/stale',\n", 1)
+        assert config != CONFIG
+        with pytest.raises(ExportError, match="generate_nav"):
+            assert_config_synced(config, blog_style())
+
 
 class TestSiteTitleConfig:
     def test_writes_recorded_title_into_site_config(self):

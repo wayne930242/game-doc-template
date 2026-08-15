@@ -131,7 +131,10 @@ def build_manifest(
 
 
 def assert_config_synced(config_text: str, style: dict[str, Any]) -> None:
-    if update_astro_site_title(update_astro_site_base(config_text, style), style) != config_text:
+    # The updater leaves hand-managed keys untouched, so also require the generated base line.
+    base_line = f"\tbase: '{deployment_base_path(style)}',\n"
+    updated = update_astro_site_title(update_astro_site_base(config_text, style), style)
+    if updated != config_text or base_line not in config_text:
         raise ExportError("astro.config.mjs 的 base 或網站標題與 style-decisions.json 不一致，請先執行 uv run python scripts/generate_nav.py")
 
 

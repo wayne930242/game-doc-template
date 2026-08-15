@@ -44,6 +44,11 @@ INDEX_CACHE = CACHE_DIR / "index.json"
 CANDIDATE_CACHE = CACHE_DIR / "candidates.json"
 
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'_-]{2,}")
+# CJK prose has no inter-word spaces, so both the spaCy-English and the
+# word-boundary-regex matching paths see a whole Han run as one token and can
+# never find a term embedded mid-sentence. Terms containing any CJK character
+# must be matched by plain substring search instead.
+CJK_CHAR_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "are", "you", "your",
     "not", "can", "all", "any", "into", "use", "using", "each", "when", "then",
@@ -300,13 +305,21 @@ def _surface_forms(term: str) -> set[str]:
 _SURFACE_START = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_]+|\S)", re.IGNORECASE)
 
 
+def _contains_cjk(text: str) -> bool:
+    return bool(CJK_CHAR_RE.search(text))
+
+
 class _TermMatcher:
     """Index both kinds of matches once, then merge by source span per file."""
 
     def __init__(self, terms: Iterable[str]) -> None:
         self.lemmas: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
         self.surfaces: dict[str, dict[str, re.Pattern[str]]] = defaultdict(dict)
+        self.cjk: list[str] = []
         for term in terms:
+            if _contains_cjk(term):
+                self.cjk.append(term)
+                continue
             if SPACY_AVAILABLE:
                 norms = _term_norms(term)
                 if not norms:
@@ -322,6 +335,10 @@ class _TermMatcher:
 
     def find(self, content: str) -> dict[str, set[tuple[int, int]]]:
         hits: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        for term in self.cjk:
+            spans = {match.span() for match in re.finditer(re.escape(term), content)}
+            if spans:
+                hits[term] = spans
         if self.lemmas:
             tokens = _normalized_tokens(parse_doc(content))
             norms = [token["norm"] for token in tokens]
