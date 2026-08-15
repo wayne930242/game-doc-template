@@ -36,10 +36,12 @@ def forbidden_term_warnings(content: str, glossary_path: Path) -> list[str]:
     for term, entry in entries.items():
         if not is_managed_term(term, entry):
             continue
+        # Cite the zh translation: the glossary key is usually English and must not go into zh prose.
+        approved = entry.get("zh") or term
         for forbidden in entry["forbidden"]:
             hits = find_term_spans(content, forbidden)
             if hits:
-                warnings.append(f"「{forbidden}」出現 {len(hits)} 次（術語表核准用法為「{term}」）")
+                warnings.append(f"「{forbidden}」出現 {len(hits)} 次（術語表核准譯名為「{approved}」，原文 {term}）")
     return warnings
 
 

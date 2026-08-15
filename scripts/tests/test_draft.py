@@ -129,7 +129,9 @@ def test_writeback_warns_about_forbidden_glossary_variants(monkeypatch, tmp_path
     }
     _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n承受 Strain 時。\n", glossary)
 
-    assert "「Strain」出現 1 次" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "「Strain」出現 1 次" in err
+    assert "核准譯名為「壓力」" in err
 
 
 def test_clean_writeback_prints_no_warning(monkeypatch, tmp_path, capsys):

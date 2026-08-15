@@ -24,6 +24,7 @@ PROGRESS_PATHS = {
     "bilingual": PROJECT_ROOT / "data" / "translation-progress-bilingual.json",
 }
 NOT_STARTED_PREVIEW = 5
+KNOWN_STATUSES = {"completed", "in_progress", "not_started"}
 
 
 def _load(path: Path) -> dict | None:
@@ -75,6 +76,8 @@ def progress_lines(style: dict | None) -> list[str]:
     completed = sum(1 for chapter in chapters if chapter.get("status") == "completed")
     in_progress = [chapter for chapter in chapters if chapter.get("status") == "in_progress"]
     not_started = [chapter for chapter in chapters if chapter.get("status") == "not_started"]
+    # List missing or hand-edited statuses too, so the counts and the listing agree.
+    other = [chapter for chapter in chapters if chapter.get("status") not in KNOWN_STATUSES]
     lines = [f"{rel}: {completed}/{len(chapters)} chapters completed"]
     if in_progress:
         lines.append(f"in_progress ({len(in_progress)}):")
@@ -83,6 +86,9 @@ def progress_lines(style: dict | None) -> list[str]:
         shown = not_started[:NOT_STARTED_PREVIEW]
         lines.append(f"not_started ({len(not_started)}), next {len(shown)}:")
         lines.extend(label(chapter) for chapter in shown)
+    if other:
+        lines.append(f"unrecognized status ({len(other)}):")
+        lines.extend(f"{label(chapter)} [status: {chapter.get('status', '(missing)')}]" for chapter in other)
     return lines
 
 
