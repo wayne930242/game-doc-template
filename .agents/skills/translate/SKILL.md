@@ -1,226 +1,109 @@
 ---
 name: translate
-description: Use when translating one chapter, a scoped set, or a complete rulebook with reusable whole-book context, glossary control, deterministic Markdown validation, and one semantic review.
-user-invocable: true
+description: Use when translating a rulebook chapter, matching files, the next wave, or the whole book into Traditional Chinese.
 ---
 
-# Translate Document
+# Translate
+Translate complete chapters, never summaries, against a shared reading of the whole book.
 
-Translate complete Markdown chapters into Traditional Chinese. The same workflow handles focused fixes and unattended whole-book translation.
+## State
+| File | Role | Written by |
+| --- | --- | --- |
+| `data/translation-context.json` | Book and chapter context; no term mappings | `translation_context.py` with context analyst |
+| `glossary.json` | Authoritative term mappings | `term_edit.py` |
+| `style-decisions.json` | Approved translation and presentation decisions | `style_decisions.py` |
+| `chapters.json` | Chapter map and navigation metadata | Coordinator at checkpoint |
+| `data/translation-progress.json` | Chapter order and status | `progress_edit.py` |
+| `.state/translate/` | Rebuildable drafts and manifest | `draft.py`; workers edit assigned drafts only |
 
-**Leading principle:** understand the whole book once, then translate every chapter in that shared context. A chapter translation is complete prose, never a summary.
-
-## Authoritative state
-
-| File | Responsibility |
-| --- | --- |
-| `data/translation-context.json` | Whole-book and per-chapter source context; no authoritative term mappings |
-| `glossary.json` | The only authoritative term mappings |
-| `style-decisions.json` | User-approved translation and presentation decisions |
-| `data/translation-progress.json` | Chapter order and completion state |
-| `.state/translate/` | Rebuildable isolated drafts |
-
-## Process
-
-### 1. Resolve project and scope
-
-Require `chapters.json`, `glossary.json`, and `style-decisions.json`. Create the progress tracker when absent:
-
+## Steps
+### 1. Resolve scope
+Require `chapters.json`, `glossary.json`, and `style-decisions.json`; create progress if absent.
+Process only matching entries for a file or pattern, one pending wave for `next`, or every pending wave for `all` or no arguments, without a confirmation pause.
 ```bash
 uv run python scripts/progress_edit.py --create-if-missing
-```
-
-Resolve scope without a confirmation pause:
-
-- explicit file or pattern: process only matching entries;
-- `next`: process the next pending draft wave;
-- no arguments or `all`: process every pending entry and continue across checkpoint batches.
-
-Select `in_progress` before `not_started`, preserving chapter order within each status:
-
-```bash
 uv run python scripts/progress_read.py --next 3 --json
 ```
+Gate: `progress_read.py` exits 0; select `in_progress` before `not_started`, in chapter order within each status.
 
-**Complete when:** scope is known, required project state exists, and no user confirmation is pending.
-
-### 2. Prepare or reuse whole-book context
-
-Inspect context state:
-
+### 2. Prepare whole-book context
 ```bash
 uv run python scripts/translation_context.py status --json
 ```
-
-- missing context or `full_refresh_required`: initialize and run [`context-prompt.md`](./context-prompt.md). Read every unique source, covering all chapters in `chapters.json` order, before drafting any translation. Then run the terminology candidate workflow below.
-- `decision_refresh_required`: retain the source summaries; reconcile glossary/style decisions, rerun the terminology candidate workflow only when glossary content changed, and finalize again.
-- `ready`: reuse the existing context without rereading the complete source corpus.
-
-Initialize when needed:
-
+For missing context or `full_refresh_required`, initialize, then have the context analyst cover every unique source in chapter order before drafting.
 ```bash
 uv run python scripts/translation_context.py init
 ```
-
-The context pass must produce:
-
-- a whole-book summary of subject, structure, tone, core rules/concepts, world information, and translation priorities;
-- one summary and functional role for every chapter;
-- chapter dependencies and relevant glossary term keys;
-- a queue containing only genuine unresolved ambiguities.
-
-For a new or fully refreshed context, run the existing terminology candidate workflow once against the complete corpus:
-
+Run candidates once across the complete corpus after initialization; for `decision_refresh_required`, keep summaries, reconcile glossary/style decisions, and rerun candidates only if glossary content changed.
 ```bash
 uv run python scripts/term_generate.py --min-frequency 2
 uv run python scripts/term_cal_batch.py
 uv run python scripts/validate_glossary.py
 ```
-
-Reuse `terminology-management` to approve direct, unambiguous mappings. Ask the user only when multiple plausible readings affect mechanics, meaning, names, wordplay, cultural tone, or cross-chapter consistency. Group related questions. Persist each answer in `glossary.json` and remove it from the context's unresolved queue.
-
-When context was created or decisions were refreshed, finalize only after context and terms are ready:
-
+Use `terminology` for direct mappings; group user questions only for competing readings affecting mechanics, meaning, names, wordplay, cultural tone, or cross-chapter consistency.
+Persist answers in the glossary and clear resolved context items; finalize new or refreshed context only after every chapter has a summary and role and no ambiguity remains.
 ```bash
 uv run python scripts/translation_context.py finalize
 ```
-
-On every invocation, including reuse of a ready context, run the inexpensive terminology guards:
-
+For `ready`, reuse context without rereading the corpus; run both guards on every invocation.
 ```bash
 uv run python scripts/validate_glossary.py
 uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden
 ```
+Gate: `translation_context.py status --json` reports `ready` and both guards exit 0.
 
-**Complete when:** context status is `ready`, every chapter has a summary and role, and no unresolved ambiguity remains.
-
-### 3. Build a bounded wave of complete chapter drafts
-
-Select at most three ready chapters per wave. Each chapter is one draft work unit.
-
-Register every draft path sequentially before dispatch:
-
-1. In chapter order, mark each wave entry `in_progress`.
-2. In the same order, register and obtain every draft path through `draft.py`; do not construct draft paths manually.
-3. Freeze each worker's inputs: current full source chapter, reusable context, glossary subset, style decisions, and translator style.
-4. Dispatch the wave's draft units as one fan-out, each briefed with [`translator-prompt.md`](./translator-prompt.md).
-5. Collect every result before mutating shared state. A worker may write only its exclusive registered draft and must not modify glossary, context, progress, source chapters, navigation, or the draft manifest.
-
+### 3. Draft up to three ready chapters
+In chapter order mark **all** wave entries in progress, then register **all** paths sequentially in the same order; never construct a draft path.
 ```bash
 uv run python scripts/progress_edit.py --file <TARGET_FILE> --status in_progress
 uv run python scripts/draft.py --skill translate path <TARGET_FILE>
 ```
+Gate: `draft.py --skill translate path <TARGET_FILE>` exits 0 for each draft before fan-out.
+Freeze absolute project, target and draft paths, full chapter source, book summary, chapter summary/role/dependencies/key terms, applicable glossary, style decisions and [translator style](./translator-style.md); dispatch one wave together.
+Collect every return before changing shared state; isolate failed or ambiguous chapters, grouping shared-term questions at the wave boundary before validating affected drafts.
 
-Delegated work receives absolute project, target, and draft paths. The translator receives:
-
-- the complete current source chapter;
-- `book_summary`;
-- the matching chapter summary, role, dependencies, and key terms;
-- applicable glossary entries;
-- style decisions and [`translator-style.md`](./translator-style.md).
-
-A failed draft unit affects only its chapter; successful siblings continue. A chapter-local ambiguity blocks only that chapter; group any shared-term questions at the wave boundary before validating affected drafts.
-
-**Complete when:** every successful worker has an isolated complete chapter draft, and failures/ambiguities are attached only to affected entries.
-
-### 4. Validate structure deterministically
-
+### 4. Validate structure
 ```bash
-uv run python scripts/validate_translation_structure.py \
-  <ABSOLUTE_SOURCE_PATH> \
-  <ABSOLUTE_DRAFT_PATH> \
-  --json
+uv run python scripts/validate_translation_structure.py <ABSOLUTE_SOURCE_PATH> <ABSOLUTE_DRAFT_PATH> --json
 ```
-
-Repair only reported structural differences, then rerun until the command exits zero. This gate owns frontmatter, heading sequence, list nesting, table shape, fences/admonitions, images, MDX/import blocks, and block order. It does not judge translated meaning.
-
-**Complete when:** deterministic structure validation exits zero.
+Repair only reported structure differences and rerun; independent chapters may validate and review concurrently.
+Gate: `validate_translation_structure.py` exits 0 before semantic review.
 
 ### 5. Review semantics once
+Dispatch one reviewer per validated draft; accept a pass or resolve every finding with direct source evidence.
+On failure refine only reported blocks and rerun step 4; request a second semantic review only if a repaired issue still needs judgment.
+Pause the affected chapter for genuine source/term ambiguity or an unresolved issue after one targeted repair; continue independent chapters.
 
-For each returned draft, dispatch one semantic reviewer using [`semantic-reviewer-prompt.md`](./semantic-reviewer-prompt.md). Independent drafts may validate and review concurrently. The reviewer checks completeness, mechanics fidelity, unsupported additions, glossary use, and natural zh-TW. It does not repeat the deterministic Markdown audit.
-
-- pass: continue to writeback;
-- fail: use [`targeted-refiner-prompt.md`](./targeted-refiner-prompt.md) to edit only reported blocks, then rerun deterministic validation;
-- dispatch a second semantic review only when a reported semantic issue still requires judgment after repair;
-- if a genuine source/term ambiguity remains, pause the affected chapter and ask the user; independent chapters may continue.
-
-**Complete when:** semantic review passes or every finding is resolved with direct source evidence.
-
-### 6. Write back and continue
-
-After the wave's draft/review work settles, write back in chapter order. For each chapter, write back first and branch on its exit code:
-
+### 6. Write back in chapter order
+Once wave work settles, write each reviewed draft back **before** marking it complete.
 ```bash
 uv run python scripts/draft.py --skill translate writeback <TARGET_FILE>
 ```
-
-Only a zero exit code permits completion:
-
+Gate: `draft.py --skill translate writeback <TARGET_FILE>` exits 0; on failure leave that file `in_progress` and skip its completion bookkeeping.
 ```bash
 uv run python scripts/progress_edit.py --file <TARGET_FILE> --status completed
-```
-
-If the translated frontmatter changes a navigation title or description, update the matching `chapters.json` entry. At each checkpoint:
-
-1. regenerate navigation only when its metadata changed;
-2. stage only translated chapters, progress, context, glossary/style decisions, and changed navigation metadata;
-3. commit `progress: X/Y`;
-4. continue with the next pending checkpoint batch without asking the user.
-
-```bash
 uv run python scripts/generate_nav.py  # only when navigation metadata changed
 ```
+Update the matching `chapters.json` title/description before regenerating navigation if translated frontmatter changed either value.
+At each checkpoint stage only translated chapters, progress, context, glossary/style decisions and changed navigation metadata; commit `progress: X/Y` and continue within scope without asking.
 
-A failed writeback leaves the file `in_progress` and stops completion bookkeeping for that file.
-
-**Complete when:** source contains the reviewed draft, progress reflects the writeback, and automatic continuation has selected the next file or exhausted scope.
-
-### 7. Verify the completed scope
-
-After the selected scope completes:
-
+### 7. Verify scope
 ```bash
 uv run python scripts/validate_glossary.py
 uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden
 ```
-
-Invoke `check-consistency`. When all chapters are completed, invoke `check-completeness` once. Resolve deterministic violations directly; ask the user only when a correction requires a real translation decision.
-
-After `check-completeness` passes and every progress entry is `completed`, run the final website handoff:
-
+Gate: both commands exit 0; run `terminology` in check mode, fixing deterministic violations and asking only for real translation decisions.
+Report partial scope only; once every entry is completed, run `check-completeness` once and require a pass before the website handoff.
 ```bash
 uv run python scripts/translation_completion.py --json
 ```
+Gate: `translation_completion.py --json` exits 0 (final homepage/navigation, glossary/style/terms/context, production `docs/dist/`, search index); report `final-proofread` as a separate next release step, never auto-run it.
+Stop on unrecoverable structure/writeback/tool failure or user interruption; ask for rare characters, proper names, puns or cultural adaptations when evidence cannot settle the reading.
 
-This command regenerates the final homepage and sidebar navigation, rechecks glossary/style/terminology/context state, builds `docs/dist/`, and verifies the generated search index. Require a zero exit code before reporting the whole book or website complete. Partial scopes do not run this handoff and must report only their scoped translation result.
-
-`final-proofread` is a separate publication-readiness workflow. Report it as the next release step instead of invoking it automatically.
-
-**Complete when:** selected chapters are completed and terminology checks pass; for a whole-book completion, completeness, final navigation, production build, and search verification also pass and `docs/dist/` exists.
-
-## Automatic continuation and stop conditions
-
-Continue without interaction through three-chapter draft waves, passing chapters, deterministic repairs, ordered progress/writeback, navigation regeneration, and the final website handoff when all chapters complete.
-
-Stop or ask only for:
-
-- a term or passage with multiple defensible readings that changes meaning or tone;
-- a rare character, proper name, pun, or cultural adaptation without reliable evidence;
-- an unrecoverable structure/writeback/tool failure;
-- a semantic issue still unresolved after one targeted repair;
-- an explicit user interruption.
-
-## Compatibility
-
-- `/super-translate` forwards to this process during its deprecation period.
-- Existing progress, glossary, style, chapter, draft-manifest, and checkpoint formats remain authoritative.
-- Bilingual translation retains its separate skill.
-
-## References
-
-- [`context-prompt.md`](./context-prompt.md)
-- [`translator-prompt.md`](./translator-prompt.md)
-- [`semantic-reviewer-prompt.md`](./semantic-reviewer-prompt.md)
-- [`targeted-refiner-prompt.md`](./targeted-refiner-prompt.md)
-- [`translator-style.md`](./translator-style.md)
+## Work units
+| Unit | Brief file | Exclusive write path | Returns |
+| --- | --- | --- | --- |
+| Context | [Context analyst](./context-prompt.md) | Initialized context skeleton | Book/chapter context and unresolved readings |
+| Draft | [Translator](./translator-prompt.md) | Registered chapter draft | Path and uncertainties |
+| Review | [Semantic reviewer](./semantic-reviewer-prompt.md) | None | Verdict and located findings |
+| Repair | [Targeted refiner](./targeted-refiner-prompt.md) | Same registered draft | Path, changes and unresolved readings |

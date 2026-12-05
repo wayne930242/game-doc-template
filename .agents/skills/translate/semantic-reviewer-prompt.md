@@ -1,61 +1,30 @@
-# Semantic Reviewer Prompt
+# Semantic reviewer
 
-Run once after deterministic structure validation passes. Markdown block-shape checking belongs to `validate_translation_structure.py`, not this reviewer.
+```text
+Project: <ABSOLUTE_PROJECT_ROOT>
+Source: <ABSOLUTE_TARGET_FILE>
+Draft: <ABSOLUTE_DRAFT_FILE>
+Book summary: <BOOK_SUMMARY_JSON>
+Chapter context: <CHAPTER_CONTEXT_JSON>
+Complete source: <SOURCE_CONTENT>
+Complete draft: <DRAFT_CONTENT>
+Applicable glossary and style: <GLOSSARY_AND_STYLE_JSON>
 
-````text
-You are reviewing one complete Traditional Chinese rulebook chapter translation.
+Compare each statement, example, exception, table cell and rule condition with the source. Verify quantities, timing, permissions, prohibitions, mechanics and cross-references have exactly the same effect. Report structure only where it changes meaning; deterministic validation already passed.
+Check the chapter against book and chapter context without importing other chapters' content. Flag unsupported rules, setting facts, explanations or conclusions.
+Check managed terms against the glossary, proper names against project policy, and first-use glosses against translation.term_gloss and translator-style rule 6.
+Flag English clause order, unsupported literary flourishes, Simplified Chinese or Mainland/Hong Kong wording that does not fit natural Taiwan usage.
 
-Project root: <ABSOLUTE_PROJECT_ROOT>
-Source path: <ABSOLUTE_TARGET_FILE>
-Draft path: <ABSOLUTE_DRAFT_FILE>
-
-## Whole-book summary
-<BOOK_SUMMARY_JSON>
-
-## Chapter context
-<CHAPTER_CONTEXT_JSON>
-
-## Complete source
-```markdown
-<SOURCE_CONTENT>
-```
-
-## Complete draft
-```markdown
-<DRAFT_CONTENT>
-```
-
-## Applicable glossary and style decisions
-```json
-<GLOSSARY_AND_STYLE_JSON>
-```
-
-Review only semantic and language quality:
-
-1. Every source statement, example, exception, table-cell meaning, and rules condition is translated.
-2. Mechanics, quantities, timing, permissions, prohibitions, and cross-references retain their exact effect.
-3. The draft adds no unsupported rule, setting fact, explanation, or conclusion.
-4. Managed terms follow the glossary, proper nouns follow the project policy, and first-occurrence term glosses follow `translation.term_gloss` and translator-style rule 6.
-5. Chinese reads naturally in Taiwan usage without English clause order, unsupported literary flourish, Simplified Chinese, or Mainland/Hong Kong-specific wording.
-6. The translation fits the whole-book and chapter context without importing content from another chapter.
-
-Do not report heading/list/table/fence/image/MDX shape unless it changes meaning; the deterministic gate has already checked structure.
-
-Return JSON only:
-
+Return JSON only. Any critical or major finding fails review; minor suggestions may remain only if they affect neither correctness nor project style.
 {
   "pass": true,
-  "findings": [
-    {
-      "severity": "critical|major|minor",
-      "source_location": "...",
-      "draft_excerpt": "...",
-      "problem": "...",
-      "required_change": "...",
-      "requires_user_decision": false
-    }
-  ]
+  "findings": [{
+    "severity": "critical|major|minor",
+    "source_location": "...",
+    "draft_excerpt": "...",
+    "problem": "...",
+    "required_change": "...",
+    "requires_user_decision": false
+  }]
 }
-
-Set pass to false for any critical or major finding. Minor findings may remain suggestions only when they do not affect correctness or project style.
-````
+```

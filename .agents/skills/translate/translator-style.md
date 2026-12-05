@@ -1,8 +1,6 @@
 # Translator Voice & Style
 
-Shared by `translate` and `bilingual-translate`. The deprecated `super-translate` entry inherits these rules by forwarding to `translate`.
-
-**Purpose:** the project owner's personal translation voice, distilled directly from the owner in interview. Applies as the default register/terminology voice across every project cloned from this template — on top of it, `style-decisions.json.translation_notes` may add project-specific notes, but must not contradict these rules without an explicit owner decision recorded there.
+Use the owner's voice for chapter translation, semantic review and the Chinese half of bilingual drafts. These defaults apply to every template clone; `style-decisions.json.translation_notes` may supplement them, but any exception requires an explicit owner decision recorded there.
 
 ## Rules
 
@@ -17,9 +15,3 @@ Shared by `translate` and `bilingual-translate`. The deprecated `super-translate
    - `none`: write no gloss.
 7. **Sentence structure**: break long source sentences into multiple short Chinese sentences. Never mirror the source's clause structure/length 1:1.
 8. **Biggest red flag**: forcing English grammar onto Chinese (translation-ese/Europeanized Chinese) — the single most common failure mode; actively hunt for it in self-review.
-
-## Where this applies
-
-- `translate` Step 3 translator prompt and Step 5 semantic review
-- `super-translate` through its compatibility forward to `translate`
-- `bilingual-translate` [`filler-prompt.md`](../bilingual-translate/filler-prompt.md) placeholder filling and self-review — applies to the Chinese half of each block only; the English blockquote line stays byte-for-byte untouched regardless
