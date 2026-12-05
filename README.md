@@ -2,7 +2,7 @@
 
 基於 Astro + Starlight 的遊戲規則文件模板，專為 TRPG 設計，也適用於任何遊戲規則文件。
 
-本模板內建作者本人的翻譯風格（見 `.claude/skills/translate/translator-style.md`），`translate`／`bilingual-translate` 預設都會套用這份風格；由此模板複製出的新專案會自動繼承，不需每個專案重新設定。
+本模板內建作者本人的翻譯風格（見 `.agents/skills/translate/translator-style.md`），`translate`／`bilingual-translate` 預設都會套用這份風格；由此模板複製出的新專案會自動繼承，不需每個專案重新設定。
 
 ## 快速開始
 
@@ -148,46 +148,49 @@ uv run python scripts/generate_nav.py
 
 ---
 
-## 使用 AI 輔助翻譯（支援 Claude Code、Codex CLI、Gemini CLI）
+## 使用 AI 輔助翻譯（以 pi 為主，相容 Claude Code）
 
-本專案已內建：
+agent system 只有一份，放在 pi 讀取的位置：
 
-- `AGENTS.md -> CLAUDE.md`
-- `.codex/skills -> .claude/skills`
-- `.gemini/settings.json`（`context.fileName = "CLAUDE.md"`）
-- `.gemini/skills -> .claude/skills`
-- `.gemini/commands/*.toml`（將 slash 指令映射到既有 skills）
+| 位置 | 內容 |
+| --- | --- |
+| `AGENTS.md` | 專案規則：語言、術語、狀態檔只能用腳本修改、派工原則 |
+| `.agents/skills/` | 各工作流程的 skill（pi 與 Codex 會直接讀取） |
+| `.agents/rules/` | 依路徑套用的規範：`docs-conventions.md`、`python.md` |
+| `.pi/extensions/game-doc-status.ts` | 每輪對話前，把術語、風格決策與翻譯進度摘要放進 system prompt |
 
-Windows 使用者需啟用 `git config core.symlinks true` 並以系統管理員或開發者模式 clone，`.codex/`、`.gemini/skills` 的 symlink 才會實體化。
+Claude Code 透過 symlink 讀同一份內容：`CLAUDE.md -> AGENTS.md`、`.claude/skills -> ../.agents/skills`、`.claude/rules -> ../.agents/rules`。`.claude/settings.json` 只有一個 SessionStart hook，呼叫的也是同一支 `scripts/project_status.py`。要修改時一律改正本，`uv run pytest scripts/tests/test_agent_system.py` 會檢查目錄結構、skill frontmatter、連結和引用到的腳本。
+
+術語與結構警告、checkpoint 提醒不靠任何 agent 的 hook，而是寫在腳本裡：`draft.py writeback` 寫回後會印出禁用詞與結構警告，`progress_edit.py --status completed` 會在 docs 堆積太多未 commit 的檔案時提醒。
+
+Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理員或開發者模式 clone，`.claude/` 底下的 symlink 才會實體化。
 
 ### 使用原則
 
 - 建議流程：`new-project` → `init-doc`。`init-doc` 通過初始化守門檢查後，會依翻譯模式自動進入 `translate all` 或 `bilingual-translate all`；若來源更新或要重切章，插入 `chapter-split`。完整步驟見下方[本專案工作流程](#本專案工作流程簡版)。
 - `translate` 先讀全文並保存全書／各章摘要，再以每波最多 3 章的獨立草稿工作單元並行翻譯。每章以程式檢查 Markdown 結構，並進行一次語義審查；只有失敗時才定向修訂與必要複審。全書完成後會重建最終導覽、建置網站並驗證搜尋索引。
-- `translate`、`bilingual-translate` 都會在每個 batch 完成後自動建立一個簡短進度 commit（格式：`progress: X/Y`）。舊的 `super-translate` 指令暫時保留，但會轉交新的 `translate` 流程。
-- 翻譯前先確認術語（`glossary.json`），交付前執行一致性與完整性檢查
+- `translate`、`bilingual-translate` 都會在每個 batch 完成後自動建立一個簡短進度 commit（格式：`progress: X/Y`）。
+- 翻譯前先確認術語（`glossary.json`），交付前執行術語檢查與完整性檢查。
 
-### 派工（Straw Boss）
+### 派工
 
-草稿、審查與章節規劃等可委派的工作單元，由主協調者透過 [Straw Boss](https://github.com/wayne930242/straw-boss) 的 `boss-say` 派工，並由主協調者決定每個 worker 的 provider、模型與 effort。skills 只定義 brief、凍結輸入、獨佔寫入路徑與整合步驟，不指定模型。
+草稿、審查與章節規劃等可委派的工作單元，由主協調者交給 subagent 執行，並決定每個 worker 的 agent、模型與 effort。skill 只定義 brief、凍結輸入、獨佔寫入路徑與整合步驟，不指定模型。
 
 ### 常用指令對照
 
-| 功能                             | 指令                         |
-| -------------------------------- | ---------------------------- |
-| 建立新專案                       | `new-project <pdf-path>`     |
-| 初始化翻譯專案                   | `init-doc`                   |
-| 重新切章與重建導覽               | `chapter-split [source]`     |
-| 翻譯章節或整本規則書             | `translate [target]`         |
-| 舊版翻譯相容入口（逐步淘汰）     | `super-translate [target]`   |
-| Markdown 結構與風格檢查          | `md-review [target]`         |
+| 功能                               | 指令                           |
+| ---------------------------------- | ------------------------------ |
+| 建立新專案                         | `new-project <pdf-path>`       |
+| 初始化翻譯專案                     | `init-doc`                     |
+| 重新切章與重建導覽                 | `chapter-split [source]`       |
+| 翻譯章節或整本規則書               | `translate [target]`           |
 | 單輪雙語翻譯（中文正文＋英文引用） | `bilingual-translate [target]` |
-| 術語一致性檢查                   | `check-consistency`          |
-| 術語決策與批次替換               | `term-decision`              |
-| 術語表建立／驗證／強制執行       | `terminology-management`     |
-| 內容完整性檢查                   | `check-completeness`         |
-| 修正頁碼參照為內部連結           | `fix-ref`                    |
-| 出版前最終校對                   | `final-proofread`            |
+| 建立術語表、術語決策、一致性檢查   | `terminology [term]`           |
+| 內容完整性檢查                     | `check-completeness`           |
+| 修正頁碼參照為內部連結             | `fix-ref`                      |
+| 出版前最終校對                     | `final-proofread`              |
+
+在 pi 中以 `/skill:<名稱>` 呼叫，例如 `/skill:translate all`。
 
 ---
 
@@ -219,7 +222,6 @@ Windows 使用者需啟用 `git config core.symlinks true` 並以系統管理員
 5. 執行翻譯（套用術語表）
    翻譯時以 `glossary.json` 優先，並保留 Markdown 結構。原理：翻譯不是逐句自由發揮，而是「內容翻譯 + 術語套版」。
    - `translate`：首次執行會建立可重用的全文與各章摘要，之後以每波最多 3 個隔離草稿並行翻譯。各章先做程式化結構檢查，再進行一次語義審查；最後依章序寫回、更新進度並自動繼續。所有章節完成且通過一致性與完整性檢查後，自動重建導覽並產生已驗證搜尋功能的 `docs/dist/` 網站。
-   - `super-translate`：舊版相容入口，會把相同範圍轉交 `translate`，不再執行獨立的多 agent 審查循環。
 
 6. 修正頁碼參照  
    翻譯完成後執行 `fix-ref`，把「見 12 頁」之類的列印頁碼參照轉換成內部 Markdown 連結。
@@ -229,10 +231,11 @@ Windows 使用者需啟用 `git config core.symlinks true` 並以系統管理員
    建議指令：
    1. `uv run python scripts/validate_glossary.py`（檢查術語表格式）
    2. `uv run python scripts/term_read.py`（檢查缺漏詞、禁用詞、未知高頻詞）
-   3. `check-completeness`（檢查內容缺頁與規則缺漏）
+   3. `terminology`（以檢查模式收斂術語不一致）
+   4. `check-completeness`（檢查內容缺頁與規則缺漏）
 
 8. 最終校對  
-   出版前執行 `final-proofread`，依序檢查 frontmatter 完整性、內容完整性、頁碼參照連結三道品質關卡。
+   出版前執行 `final-proofread`。它先以 `scripts/proofread_scan.py` 掃描 frontmatter、標題、站內連結、圖片與頁碼字樣，再人工判讀站台設定與疑似未翻譯的段落，最後建置網站並驗證搜尋。
 
 9. 預覽與調整樣式  
    在 `docs/` 下執行 `bun dev`，檢查頁面、目錄、連結、圖片與主題樣式。
