@@ -140,3 +140,17 @@ def test_clean_writeback_prints_no_warning(monkeypatch, tmp_path, capsys):
 
 def test_super_translate_skill_is_retired():
     assert dr.VALID_SKILLS == ("translate",)
+
+
+def test_writeback_survives_a_broken_glossary(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(dr, "ROOT", tmp_path)
+    (tmp_path / "glossary.json").write_text("{not json", encoding="utf-8")
+    draft = tmp_path / DRAFT_REL
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_text("內容\n", encoding="utf-8")
+    _write_manifest(tmp_path, DRAFT_REL)
+
+    dr.cmd_writeback(SOURCE_REL, "translate")
+
+    assert (tmp_path / SOURCE_REL).read_text(encoding="utf-8") == "內容\n"
+    assert "警告檢查失敗" in capsys.readouterr().err

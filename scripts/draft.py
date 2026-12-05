@@ -203,7 +203,11 @@ def _report_warnings(written: Path) -> None:
     """Print advisory warnings for a written docs file; never changes the exit code."""
     if written.suffix.lower() not in (".md", ".mdx"):
         return
-    warnings = writeback_warnings(written, ROOT / "glossary.json")
+    try:
+        warnings = writeback_warnings(written, ROOT / "glossary.json")
+    except Exception as exc:  # advisory only: the writeback already landed, so its exit code must stay 0
+        print(f"⚠️ 警告檢查失敗（寫回已完成）：{type(exc).__name__}: {exc}", file=sys.stderr)
+        return
     if warnings:
         print(f"⚠️ 術語／結構警告（僅供參考，可能誤報）：{written.relative_to(ROOT)}", file=sys.stderr)
         for warning in warnings:

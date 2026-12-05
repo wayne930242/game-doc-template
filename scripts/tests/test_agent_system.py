@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / ".agents" / "skills"
 RULES = ROOT / ".agents" / "rules"
 SKILL_LINE_BUDGET = 250
+RETIRED_SKILLS = re.compile(r"\b(super-translate|md-review|term-decision|terminology-management|check-consistency)\b")
 
 PROVIDER_ASSIGNMENT = re.compile(
     r"\b(haiku|sonnet|opus|codex|gpt-[\w.]+|gemini|lower-cost|Task tool|Agent tool)\b|\bmodel:",
@@ -51,7 +52,7 @@ def test_canonical_locations_are_real_and_compat_paths_are_symlinks() -> None:
 
 
 def test_no_per_agent_copies() -> None:
-    for path in (".gemini", ".codex", ".claude/hooks"):
+    for path in (".gemini", ".codex", ".claude/hooks", "openspec", "plans", ".rcc"):
         assert not (ROOT / path).exists(), f"{path} duplicates the canonical agent system"
     assert not list(SKILLS.glob("*/agents/*.yaml"))
 
@@ -95,5 +96,15 @@ def test_skills_leave_model_choice_to_the_coordinator(doc: Path) -> None:
         f"{number}: {line.strip()}"
         for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1)
         if PROVIDER_ASSIGNMENT.search(line)
+    ]
+    assert hits == []
+
+
+@pytest.mark.parametrize("doc", [*agent_documents(), ROOT / "README.md"], ids=doc_id)
+def test_no_references_to_retired_skills(doc: Path) -> None:
+    hits = [
+        f"{number}: {line.strip()}"
+        for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1)
+        if RETIRED_SKILLS.search(line)
     ]
     assert hits == []

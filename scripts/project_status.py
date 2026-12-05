@@ -39,8 +39,8 @@ def glossary_line() -> str:
         return "glossary.json: not initialized"
     terms = [entry for key, entry in glossary.items() if not key.startswith("_") and isinstance(entry, dict)]
     approved = sum(1 for entry in terms if entry.get("status") == "approved")
-    pending = sum(1 for entry in terms if entry.get("status") == "pending")
-    return f"glossary.json: {len(terms)} terms ({approved} approved, {pending} pending)"
+    candidate = sum(1 for entry in terms if entry.get("status") == "candidate")
+    return f"glossary.json: {len(terms)} terms ({approved} approved, {candidate} candidate)"
 
 
 def style_lines(style: dict | None) -> list[str]:

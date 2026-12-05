@@ -49,13 +49,13 @@ def test_empty_project_reports_what_is_missing(project: Path) -> None:
 
 
 def test_counts_terms_and_lists_in_progress_with_capped_preview(project: Path) -> None:
-    _write(project / "glossary.json", {"_meta": {}, "Move": {"status": "approved"}, "Hold": {"status": "pending"}})
+    _write(project / "glossary.json", {"_meta": {}, "Move": {"status": "approved"}, "Hold": {"status": "candidate"}})
     _write(project / "style-decisions.json", {"translation_mode": {"mode": "full"}})
     _write(project / "data" / "translation-progress.json", _chapters(["completed", "in_progress", *["not_started"] * 7]))
 
     text = ps.status_text()
 
-    assert "2 terms (1 approved, 1 pending)" in text
+    assert "2 terms (1 approved, 1 candidate)" in text
     assert "translation_mode: full" in text
     assert "1/9 chapters completed" in text
     assert "章1 (c1.md)" in text
