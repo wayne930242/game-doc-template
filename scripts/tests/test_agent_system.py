@@ -66,31 +66,33 @@ def test_skill_frontmatter_and_size(skill: Path) -> None:
     assert lines <= SKILL_LINE_BUDGET, f"{skill.name}/SKILL.md has {lines} lines; move reference out"
 
 
-def test_relative_links_resolve() -> None:
-    broken = []
-    for doc in agent_documents():
-        for target in MD_LINK.findall(doc.read_text(encoding="utf-8")):
-            if target.startswith(("http://", "https://", "#", "mailto:", "/")) or "<" in target:
-                continue
-            if not (doc.parent / target.split("#", 1)[0]).exists():
-                broken.append(f"{doc.relative_to(ROOT)} -> {target}")
+def doc_id(path: Path) -> str:
+    return str(path.relative_to(ROOT))
+
+
+@pytest.mark.parametrize("doc", agent_documents(), ids=doc_id)
+def test_relative_links_resolve(doc: Path) -> None:
+    broken = [
+        target
+        for target in MD_LINK.findall(doc.read_text(encoding="utf-8"))
+        if not target.startswith(("http://", "https://", "#", "mailto:", "/"))
+        and "<" not in target
+        and not (doc.parent / target.split("#", 1)[0]).exists()
+    ]
     assert broken == []
 
 
-def test_referenced_scripts_exist() -> None:
-    missing = sorted(
-        f"{doc.relative_to(ROOT)}: scripts/{name}"
-        for doc in agent_documents()
-        for name in SCRIPT_REF.findall(doc.read_text(encoding="utf-8"))
-        if not (ROOT / "scripts" / name).is_file()
-    )
+@pytest.mark.parametrize("doc", agent_documents(), ids=doc_id)
+def test_referenced_scripts_exist(doc: Path) -> None:
+    text = doc.read_text(encoding="utf-8")
+    missing = sorted({name for name in SCRIPT_REF.findall(text) if not (ROOT / "scripts" / name).is_file()})
     assert missing == []
 
 
-def test_skills_leave_model_choice_to_the_coordinator() -> None:
+@pytest.mark.parametrize("doc", agent_documents(), ids=doc_id)
+def test_skills_leave_model_choice_to_the_coordinator(doc: Path) -> None:
     hits = [
-        f"{doc.relative_to(ROOT)}:{number}: {line.strip()}"
-        for doc in agent_documents()
+        f"{number}: {line.strip()}"
         for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1)
         if PROVIDER_ASSIGNMENT.search(line)
     ]
