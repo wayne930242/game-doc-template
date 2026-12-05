@@ -58,3 +58,8 @@ chapters_*.json
 
 # Superpowers SDD workspace
 .superpowers/
+# ttt: .ttt project settings
+!/.ttt/
+/.ttt/*
+.env
+# end ttt settings
