@@ -33,7 +33,7 @@ uv run python scripts/extract_pdf.py <pdf_path> --no-include-images
 Gate: the selected extraction exits 0; `<name>.md` and `<name>_pages.md` under `data/markdown/` are nonempty, as is `images/<name>/` when preserving images. Check cropping, garbled text and truncation; split and re-extract unreadable parts.
 
 ### 2. Set document format and translation policy
-Show「書本內容概覽」with content types, special structures and suggested components. Ask「版面要用自動、單欄還是雙欄？各類提示框（含遊戲範例）、卡片、分頁、表格與骰表要怎麼用？」 Follow the docs conventions for examples. Confirm the proper-noun policy rather than guessing:「專有名詞要保留原文，還是翻成中文？」 Reuse an existing decision unless the user changes it.
+Show「書本內容概覽」with content types, special structures and suggested components. Ask「版面要用自動、單欄還是雙欄？各類提示框（含遊戲範例）、卡片、分頁、表格與骰表要怎麼用？」 Follow the docs conventions for examples. Confirm the proper-noun policy rather than guessing:「專有名詞要保留原文，還是翻成中文？」 Reuse an existing decision unless the user changes it. Any mode other than `keep_original` makes repeated proper nouns managed glossary terms.
 ```bash
 uv run python scripts/style_decisions.py init
 uv run python scripts/style_decisions.py set-document-format \
@@ -46,6 +46,8 @@ uv run python scripts/style_decisions.py set-document-format \
   --tabs-usage "<tabs_usage_note>" \
   --tables-convention "<table_note>" \
   --dice-tables-convention "<dice_table_note>"
+uv run python scripts/style_decisions.py merge-json \
+  --patch '{"proper_nouns": {"mode": "<keep_original|translate>", "reason": "<USER_INPUT>"}}'
 uv run python scripts/validate_style_decisions.py
 ```
 請選擇翻譯模式：A. 純中文翻譯：完整翻譯所有內容，僅保留中文；B. 雙語模式：中文翻譯為主，英文原文以 blockquote 附於每段之後。
