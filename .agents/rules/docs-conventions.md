@@ -1,0 +1,31 @@
+---
+paths:
+  - "docs/src/content/docs/**/*.{md,mdx}"
+---
+
+# Documentation conventions
+
+## Language and punctuation
+
+- Traditional Chinese only, Taiwan usage.
+- Full-width punctuation in Chinese prose: ，。、；：「」『』（）. Ellipsis is `……`, never `...`.
+- Half-width for numbers, English, code, and dice notation.
+- Arabic numerals for dice (2d6), stats, and modifiers; keep source notation exactly (+1, -2, 1d6+3). Chinese numerals for counts in prose: 一個、兩次、三種.
+
+## Frontmatter and headings
+
+- Every page has a Traditional Chinese `title` and `description`.
+- The sidebar order comes from the `_meta.yml` files that `split_chapters.py` writes (starlight-auto-sidebar). Add `sidebar.order` only to override that order.
+- The frontmatter `title` is the page title, so no body heading (H1 or any other level) repeats it.
+- Use H2 for sections and H3 for subsections, and never skip a level (no H2 → H4).
+
+## Links, images, components
+
+- Internal links are absolute from the docs root (`/rules/combat/`), prefixed with `style-decisions.json.deployment.base_path` when one is set.
+- Images live in `docs/src/assets/`, are referenced by relative path (`../../assets/image-name.jpg`), and need descriptive alt text.
+- Asides use `:::note[標題]`, `:::tip`, `:::caution`, `:::danger`. Game examples always render as asides.
+- Import card components from `@astrojs/starlight/components`.
+
+## Dice tables
+
+- Use Markdown tables with standard notation (`1d6`, `2d6`), and keep roll ranges contiguous: no gaps and no overlaps.

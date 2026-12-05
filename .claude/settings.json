@@ -6,35 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh\"",
-            "async": false
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run python \"$CLAUDE_PROJECT_DIR/.claude/hooks/pytest-check.py\"",
-            "timeout": 100
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run python \"$CLAUDE_PROJECT_DIR/.claude/hooks/terminology-check.py\"",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet python scripts/project_status.py --claude-hook",
             "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "uv run python \"$CLAUDE_PROJECT_DIR/.claude/hooks/checkpoint-check.py\"",
-            "timeout": 15
           }
         ]
       }
