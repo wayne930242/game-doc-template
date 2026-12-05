@@ -63,8 +63,7 @@ hero:
 ## 開始使用
 
 1. 將規則書 PDF 放入 `data/pdfs/`
-2. 執行 `/init-doc` 完成抽取、章節切分與術語初始化
-3. 執行 `/translate` 或 `/super-translate` 開始翻譯
+2. 執行 `/init-doc`：完成抽取、章節切分與術語初始化後，會自動開始翻譯
 """
 
 

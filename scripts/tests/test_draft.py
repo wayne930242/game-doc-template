@@ -99,3 +99,44 @@ def test_cmd_writeback_fails_without_manifest_entry(monkeypatch, tmp_path):
 
     with pytest.raises(SystemExit):
         dr.cmd_writeback(SOURCE_REL, "translate")
+
+
+def _writeback(monkeypatch, tmp_path, content: str, glossary: dict | None = None) -> None:
+    monkeypatch.setattr(dr, "ROOT", tmp_path)
+    if glossary is not None:
+        (tmp_path / "glossary.json").write_text(json.dumps(glossary, ensure_ascii=False), encoding="utf-8")
+    draft = tmp_path / DRAFT_REL
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_text(content, encoding="utf-8")
+    _write_manifest(tmp_path, DRAFT_REL)
+    dr.cmd_writeback(SOURCE_REL, "translate")
+
+
+def test_writeback_warns_about_structure_defects_but_still_writes(monkeypatch, tmp_path, capsys):
+    content = "---\ntitle: 測試\n---\n## 一\n\n**粗體未關閉。\n\n#### 跳級\n"
+    _writeback(monkeypatch, tmp_path, content)
+
+    err = capsys.readouterr().err
+    assert "不平衡的 **粗體** 標記" in err
+    assert "H2 → H4" in err
+    assert (tmp_path / SOURCE_REL).read_text(encoding="utf-8") == content
+
+
+def test_writeback_warns_about_forbidden_glossary_variants(monkeypatch, tmp_path, capsys):
+    glossary = {
+        "_meta": {"description": "", "updated": ""},
+        "Stress": {"zh": "壓力", "status": "approved", "forbidden": ["Strain"]},
+    }
+    _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n承受 Strain 時。\n", glossary)
+
+    assert "「Strain」出現 1 次" in capsys.readouterr().err
+
+
+def test_clean_writeback_prints_no_warning(monkeypatch, tmp_path, capsys):
+    _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n## 一\n\n**粗體**。\n")
+
+    assert "⚠️" not in capsys.readouterr().err
+
+
+def test_super_translate_skill_is_retired():
+    assert dr.VALID_SKILLS == ("translate",)

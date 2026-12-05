@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Update translation progress entries."""
+"""Update translation progress entries.
+
+Marking a chapter `completed` also checks how many docs pages sit uncommitted: past
+CHECKPOINT_WARN_THRESHOLD (about two draft waves) it prints a reminder to commit the
+`progress: X/Y` checkpoint, because long unattended runs drifted into 30-chapter mega-commits.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +18,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PROGRESS = PROJECT_ROOT / "data" / "translation-progress.json"
 DEFAULT_CHAPTERS = PROJECT_ROOT / "chapters.json"
+DOCS_CONTENT_DIR = "docs/src/content/docs"
+CHECKPOINT_WARN_THRESHOLD = 10
 
 
 def parse_args() -> argparse.Namespace:
@@ -96,6 +104,30 @@ def find_entry(data: dict, file_path: str) -> dict | None:
     return None
 
 
+def uncommitted_docs_count(root: Path) -> int:
+    """Count modified or untracked .md/.mdx files under the docs content dir; 0 outside git."""
+    try:
+        result = subprocess.run(
+            ["git", "status", "--short", "-uall", "--", DOCS_CONTENT_DIR],
+            capture_output=True, text=True, cwd=root, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+    if result.returncode != 0:
+        return 0
+    return sum(1 for line in result.stdout.splitlines() if line.strip().lower().endswith((".md", ".mdx")))
+
+
+def warn_if_checkpoint_skipped() -> None:
+    count = uncommitted_docs_count(PROJECT_ROOT)
+    if count > CHECKPOINT_WARN_THRESHOLD:
+        print(
+            f"⚠️ {DOCS_CONTENT_DIR} 下有 {count} 個已修改但尚未 commit 的檔案，"
+            f"超過 {CHECKPOINT_WARN_THRESHOLD} 個；請先建立 `progress: X/Y` checkpoint commit 再繼續。",
+            file=sys.stderr,
+        )
+
+
 def main() -> None:
     args = parse_args()
     progress_file = args.progress_file
@@ -165,6 +197,8 @@ def main() -> None:
         print(f"✓ 已更新：{result['file']}")
         print(f"  狀態：{result['status']}")
         print(f"  進度：{result['progress']}")
+    if args.status == "completed":
+        warn_if_checkpoint_skipped()
 
 
 if __name__ == "__main__":

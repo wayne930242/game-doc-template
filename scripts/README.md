@@ -283,7 +283,7 @@ uv run python scripts/style_decisions.py add-translation-note \
 uv run python scripts/validate_style_decisions.py
 ```
 
-`translation_notes` 會集中存放翻譯備註，讓 `translate` 一次讀完整份 `style-decisions.json` 就能拿到所有全域約束；`super-translate` 相容入口會轉交相同流程。若是特定文件備註，可用 `--document-key <pdf_stem_or_doc_id>`。
+`translation_notes` 會集中存放翻譯備註，讓 `translate` 一次讀完整份 `style-decisions.json` 就能拿到所有全域約束。若是特定文件備註，可用 `--document-key <pdf_stem_or_doc_id>`。
 
 ### 2. 設定章節結構
 

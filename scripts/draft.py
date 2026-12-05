@@ -5,11 +5,12 @@ Draft management for translation workflow.
 Commands:
     path <source>         Create empty draft file and register it in manifest; print draft path
     chunk-path <source>   Split source at H2 boundaries into chunk drafts; print each chunk path
-    writeback <source>    Write draft (or merge chunks) back to source using manifest metadata
+    writeback <source>    Write draft (or merge chunks) back to source using manifest metadata;
+                          prints advisory glossary/structure warnings for the written file
     clean                 Remove all drafts for the specified skill
 
 Options:
-    --skill  translate | super-translate  (default: translate)
+    --skill  translate  (default: translate)
 
 Examples:
     DRAFT=$(uv run python scripts/draft.py path docs/src/content/docs/rules/basic.md)
@@ -19,9 +20,10 @@ Examples:
     uv run python scripts/draft.py chunk-path docs/src/content/docs/rules/combat.md
     uv run python scripts/draft.py writeback docs/src/content/docs/rules/combat.md
 
-    uv run python scripts/draft.py --skill super-translate path docs/src/content/docs/rules/basic.md
     uv run python scripts/draft.py clean
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -31,8 +33,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _writeback_checks import writeback_warnings
+
 ROOT = Path(__file__).resolve().parents[1]
-VALID_SKILLS = ("translate", "super-translate")
+VALID_SKILLS = ("translate",)
 _FM_RE = re.compile(r"^---\n(.*?)\n---\n?(.*)", re.DOTALL)
 _H2_SPLIT_RE = re.compile(r"(?=^## )", re.MULTILINE)
 
@@ -192,6 +196,18 @@ def cmd_writeback(source_str: str, skill: str) -> None:
     manifest["entries"].pop(source_str, None)
     _save_manifest(skill, manifest)
     print(f"Writeback: {draft.relative_to(ROOT)} → {source}", file=sys.stderr)
+    _report_warnings(abs_source)
+
+
+def _report_warnings(written: Path) -> None:
+    """Print advisory warnings for a written docs file; never changes the exit code."""
+    if written.suffix.lower() not in (".md", ".mdx"):
+        return
+    warnings = writeback_warnings(written, ROOT / "glossary.json")
+    if warnings:
+        print(f"⚠️ 術語／結構警告（僅供參考，可能誤報）：{written.relative_to(ROOT)}", file=sys.stderr)
+        for warning in warnings:
+            print(f"- {warning}", file=sys.stderr)
 
 
 def _merge_chunks_writeback(source_str: str, entry: dict, skill: str, manifest: dict) -> None:
@@ -231,6 +247,7 @@ def _merge_chunks_writeback(source_str: str, entry: dict, skill: str, manifest: 
     manifest["entries"].pop(source_str, None)
     _save_manifest(skill, manifest)
     print(f"Merge writeback: {len(chunk_strs)} chunks → {source_str}", file=sys.stderr)
+    _report_warnings(abs_source)
 
 
 def cmd_clean(skill: str) -> None:

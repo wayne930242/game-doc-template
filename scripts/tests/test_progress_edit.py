@@ -78,3 +78,38 @@ def test_progress_read_next_prioritizes_in_progress(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     selected = json.loads(proc.stdout)["chapters"]
     assert [entry["id"] for entry in selected] == ["resume", "new-a"]
+
+
+def _docs_repo(tmp_path: Path, uncommitted: int) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    docs = tmp_path / "docs" / "src" / "content" / "docs" / "rules"
+    docs.mkdir(parents=True)
+    for index in range(uncommitted):
+        (docs / f"chapter-{index}.md").write_text("內容\n", encoding="utf-8")
+    progress = tmp_path / "progress.json"
+    progress.write_text(json.dumps(_sample(), ensure_ascii=False), encoding="utf-8")
+    return progress
+
+
+def _complete(monkeypatch, tmp_path: Path, progress: Path) -> None:
+    monkeypatch.setattr(progress_edit, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(
+        sys, "argv",
+        ["progress_edit.py", "--progress-file", str(progress), "--file", "docs/a.md", "--status", "completed"],
+    )
+    progress_edit.main()
+
+
+def test_completion_warns_when_uncommitted_docs_pile_up(monkeypatch, tmp_path: Path, capsys):
+    progress = _docs_repo(tmp_path, progress_edit.CHECKPOINT_WARN_THRESHOLD + 1)
+    _complete(monkeypatch, tmp_path, progress)
+
+    err = capsys.readouterr().err
+    assert f"{progress_edit.CHECKPOINT_WARN_THRESHOLD + 1} 個已修改但尚未 commit" in err
+
+
+def test_completion_is_quiet_within_one_batch(monkeypatch, tmp_path: Path, capsys):
+    progress = _docs_repo(tmp_path, 3)
+    _complete(monkeypatch, tmp_path, progress)
+
+    assert "尚未 commit" not in capsys.readouterr().err
