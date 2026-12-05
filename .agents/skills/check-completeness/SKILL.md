@@ -1,100 +1,36 @@
 ---
 name: check-completeness
-description: Use when validating translated documentation for missing rule content.
-user-invocable: true
+description: Use when checking whether translated chapters retain every source rule, table, list and example, or when translation requests a whole-book completeness check.
 ---
 
-# Check Completeness
+# Check completeness
 
-## Overview
+Compare the published chapters with the page-marked source, not the progress count.
 
-Validate that translated docs preserve source rule coverage, structure, and navigability.
+## State
 
-**Core principle:** Compare against source with evidence, then patch gaps and re-check.
+| File | Role | Written by |
+| --- | --- | --- |
+| `chapters.json` | Source, page ranges and output paths | `chapter-split` |
+| `style-decisions.json` | Translation mode and approved scope | `style_decisions.py` |
 
-## The Process
+## Steps
 
-### Step 1: Resolve Scope and Inputs
+### 1. Compare each mapped range
+Use `$ARGUMENTS` or all chapters; align `data/markdown/<name>_pages.md` to its outputs under `docs/src/content/docs/` via `chapters.json`.
+Account for every source page in scope, including gaps between mapped ranges.
+Compare rules and H2/H3 sections in order, table and list counts (including list nesting), and each worked example; in bilingual mode compare the translation, not just the reproduced English.
+Record each gap with source page, destination path and expected versus actual content.
 
-1. Resolve target from `$ARGUMENTS` or all sections.
-2. Load source with page markers: `data/markdown/<name>_pages.md`.
-3. Load outputs under `docs/src/content/docs/` and `chapters.json`.
-4. Create TodoWrite items for comparison, repair, and verification.
-
-### Step 2: Perform Structural Comparison
-
-Check:
-- page coverage mapped from `chapters.json`
-- heading hierarchy parity (H2/H3)
-- table count parity
-- list structure parity
-
-### Step 3: Perform Content Integrity Checks
-
-Check:
-- rule coverage
-- examples retained per translation mode
-- internal link and anchor integrity
-
-### Step 4: Report Gaps
-
-Reference format:
-
-```markdown
-## Completeness Report
-
-### Missing Content
-- Pages 45-47 not in any chapter
-
-### Incomplete Sections
-- rules/combat.md: 2 tables in source, 1 in output
-
-### Broken References
-- [Invalid Link](/path/) in file.md:15
+### 2. Check references in the same scope
+```bash
+uv run python scripts/proofread_scan.py --json <output-paths>
 ```
+Use `internal_link` and `anchor` findings for absolute routes; check fragment-only links against their target headings because the scanner checks only links starting with `/`.
+Report unresolved targets by file and line, including anchor WARNs even on exit 0; exit 2 means no scan completed.
 
-### Step 5: Repair and Re-verify
-
-1. Restore missing content from source.
-2. Fix broken structure/links.
-3. Re-run completeness checks.
-4. Repeat until critical gaps are cleared.
-
-## Progress Sync Contract (Required)
-
-1. Update TodoWrite after each section audit.
-2. Mark each repaired gap with path reference.
-3. Mark verification done only after final clean pass.
-
-## When to Stop and Ask for Help
-
-Stop when:
-- source structure is ambiguous and split decision affects meaning
-- missing content cannot be mapped reliably to a target file
-- repairs would conflict with user-selected summary mode expectations
-
-## When to Revisit Earlier Steps
-
-Return to Step 1 when:
-- chapter mapping changes
-- source extraction is regenerated
-- user changes completeness expectations
-
-## Red Flags
-
-Never:
-- ignore page coverage mismatches
-- silently drop examples required by current mode
-- finalize with unresolved broken links
-
-## Next Step
-
-After completeness is clean, run `/check-consistency` and proceed to `/super-translate` if needed.
-
-## Example Usage
-
-```text
-/check-completeness
-/check-completeness rules
-/check-completeness characters
-```
+### 3. Restore and recheck
+Restore missing rules, structures and examples from the mapped source; repair links against the actual destination.
+Ask before assigning unmappable content, splitting a passage whose meaning could change, or restoring material intentionally omitted under an approved `summary` mode.
+Repeat the comparison and scoped scan after repairs.
+Gate: `proofread_scan.py --json <output-paths>` reports no broken references, every source range is accounted for, and no rule, structure or required example remains missing.
