@@ -87,7 +87,9 @@ tesseract --list-langs
 | --- | --- |
 | `init_create_progress.py` | 依 `chapters.json` 建立 `data/translation-progress.json` |
 | `init_handoff_gate.py` | 一次執行 init-doc 交接前的所有守門檢查（含 `bun run build`） |
-| `progress_edit.py` | 更新翻譯進度項目 |
+| `progress_edit.py` | 更新翻譯進度項目；標為 `completed` 時，若 docs 未 commit 的頁面超過 10 個會提醒建立 checkpoint |
+| `project_status.py` | 印出術語、風格決策與進度摘要，供 pi extension 與 Claude SessionStart hook 注入 session |
+| `proofread_scan.py` | 出版前掃描 frontmatter、標題、站內連結與錨點、圖片、頁碼字樣、疑似未翻譯英文與刪節號；有 FAIL 時 exit 1 |
 | `progress_read.py` | 讀取並顯示翻譯進度 |
 | `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新 |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
@@ -98,7 +100,7 @@ tesseract --list-langs
 | `strip_artifact_headings.py` | 修復既有專案：移除提取結果、章節、譯稿與草稿中的版面裝飾標題（如 `###### iz`） |
 | `convert_web_images.py` | 修復既有專案：把瀏覽器無法顯示的提取圖片（如 `.jpx`）轉成 PNG，並更新 manifest 與 Markdown 引用 |
 | `rename_chapter.py` | 重新命名頂層章節 slug（如保留字 `index` → `book-index`），同步 `chapters.json`、進度、草稿 manifest、翻譯脈絡與內部連結 |
-| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`） |
+| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 後印出禁用詞與結構警告 |
 | `bilingual_prep.py` | 將來源英文 Markdown 轉換為含佔位符的雙語翻譯草稿 |
 
 **同步既有翻譯時的執行順序**：`merge_translated_paragraph_continuations.py` 與
@@ -121,6 +123,7 @@ CLI 分類，會因為裝飾符號已被轉換掉而找不到任何轉換候選�
 | `_opendataloader_lib.py` | opendataloader-pdf 引擎封裝：可用性偵測、轉換呼叫、頁碼標記後處理（內部共用庫） |
 | `_style_decisions_lib.py` | `style-decisions.json` 管理共用函式（內部共用庫） |
 | `_term_lib.py` | 術語腳本共用函式（內部共用庫） |
+| `_writeback_checks.py` | `draft.py writeback` 的禁用詞與結構警告（內部共用庫） |
 
 ## 工作流程
 
@@ -283,7 +286,7 @@ uv run python scripts/style_decisions.py add-translation-note \
 uv run python scripts/validate_style_decisions.py
 ```
 
-`translation_notes` 會集中存放翻譯備註，讓 `translate` 一次讀完整份 `style-decisions.json` 就能拿到所有全域約束；`super-translate` 相容入口會轉交相同流程。若是特定文件備註，可用 `--document-key <pdf_stem_or_doc_id>`。
+`translation_notes` 會集中存放翻譯備註，讓 `translate` 一次讀完整份 `style-decisions.json` 就能拿到所有全域約束。若是特定文件備註，可用 `--document-key <pdf_stem_or_doc_id>`。
 
 ### 2. 設定章節結構
 
