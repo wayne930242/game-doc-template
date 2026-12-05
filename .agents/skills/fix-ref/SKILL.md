@@ -1,104 +1,46 @@
 ---
 name: fix-ref
-description: Convert page-number references in Markdown documentation into link-based cross references. Use when docs contain patterns such as "第 12 頁", "見 12 頁", "page 12", "pages 12-13", "p. 12", or similar page-based wording that should point to real routes or anchors instead of printed page numbers.
+description: Use when printed page references such as 第 12 頁, pages 12–13 or p. 12 should take the reader to a rulebook section on the site.
 ---
 
-# Fix Ref
+# Fix page references
 
-## Overview
+Replace reader directions, not every number that denotes a printed page.
 
-Replace navigational page references with verified Markdown links. Work file by file, resolve each page reference to a real section, and replace each match individually instead of using blind global edits.
+## State
 
-## Workflow
+| File | Role | Written by |
+| --- | --- | --- |
+| `style-decisions.json` | Deployment target and route prefix | `style_decisions.py` |
+| `chapters.json` | Source pages and destination chapters | `chapter-split` |
 
-### Step 1: Resolve Scope and Source Context
+## Steps
 
-1. Default scope to `docs/src/content/docs/**/*.md` unless the user gives a narrower target.
-2. Read the target files and the nearby headings before editing.
-3. If source mapping is needed, use the extracted markdown, table of contents, or source PDF to map printed page numbers to actual section titles or document routes.
-
-### Step 2: Detect Candidate Patterns
-
-Search for page-reference patterns such as:
-
-- `第 12 頁`
-- `見第 12 頁`
-- `參見 12 頁`
-- `第12頁`
-- `page 12`
-- `pages 12-13`
-- `12 page`
-- `p. 12`
-- `pp. 12-13`
-
-Treat only navigational references as candidates. Skip:
-
-- references that are already Markdown links
-- literal citations, print-layout notes, indexes, or examples where page numbers are content rather than navigation
-- filenames, image names, or table values unless the sentence clearly points the reader somewhere
-
-### Step 3: Resolve the Link Target
-
-For each candidate:
-
-1. Find the destination section that lives on that printed page.
-2. Prefer a document route such as `/rules/combat/` when the destination is a full page.
-3. Use an anchor such as `#damage` or `/rules/combat/#damage` when the sentence points to a subsection.
-4. Use the destination title as the link text whenever possible instead of keeping the raw page number.
-5. If a page range maps to multiple sections, replace it with one precise link or a small set of precise links that matches the sentence.
-6. If the target remains ambiguous after reasonable checking, stop and report the unresolved cases instead of guessing.
-
-### Step 4: Replace Individually
-
-Replace one occurrence at a time. Keep the original sentence meaning, but rewrite the wording so the link reads naturally.
-
-Examples:
-
-- `詳見第 12 頁。` -> `詳見[戰鬥流程](/rules/combat/)。`
-- `See page 34.` -> `See [Character Creation](/rules/character-creation/).`
-- `見第 18-19 頁。` -> `見[傷害與恢復](/rules/combat/#damage-and-recovery)。`
-
-Prefer descriptive links over patterns like `[第 12 頁](...)` unless the page number itself is semantically important.
-
-### Step 5: Verify the Edited Scope
-
-After editing:
-
-1. Confirm every new route or anchor exists.
-2. Re-scan the edited files for leftover page-reference patterns.
-3. Preserve frontmatter, headings, tables, lists, and existing Markdown structure.
-4. Re-read each changed sentence to make sure the wording still reads naturally.
-
-## Link Rules
-
-- Before writing any absolute route, read `style-decisions.json.deployment`: the base path is `base_path` when `target` is `blog` or `github-pages`, and empty otherwise. Astro/Starlight does NOT auto-prepend the deploy base to literal `[text](/path/)` links written into page content — only Starlight-native constructs (sidebar `slug` entries, generated routes) resolve it automatically. A hardcoded absolute route missing this prefix 404s on any sub-path deploy (the blog export at `/books/<slug>/`, or a GitHub Pages project site); `export_site.py` rejects the build when one remains.
-- Use absolute internal routes from the docs root, prefixed with the base path: `<base_path>/rules/basic-moves/` (e.g. `/rules/basic-moves/` when the base path is empty, `/books/my-game/rules/basic-moves/` when it is `/books/my-game`)
-- Use anchors for same-page references: `#damage` (anchors never need the base path — they don't change the route)
-- Use combined route plus anchor for cross-page subsections: `<base_path>/rules/combat/#damage`
-- Do not invent routes or anchors that do not exist
-
-## Red Flags
-
-Never:
-
-- run blind global replacement across all files
-- guess a destination when the page mapping is ambiguous
-- convert non-navigational numbers
-- keep the raw page number as the main link text when a real section title is known
-- change mechanics meaning while rewriting the sentence
-
-## Output
-
-Report:
-
-- files changed
-- page references converted
-- unresolved references that still need user input or source mapping
-
-## Example Usage
-
-```text
-/fix-ref
-/fix-ref docs/src/content/docs/rules/combat.md
-/fix-ref "replace page refs in chapter 3"
+### 1. Find navigational references
+Scan the requested files or the active docs root:
+```bash
+uv run python scripts/proofread_scan.py --json [scope ...]
 ```
+Inspect `page_ref` hits such as `第 12 頁`, `第12頁`, `見第 12 頁`, `見 12 頁`, `參見 12 頁`, `page 12`, `pages 12-13`, `p. 12`, `P.12` and `pp. 12-13`; also search for reversed `12 page` forms, which the scanner misses.
+Skip existing links, literal citations, print-layout notes, index entries and examples where the page number is content.
+Ignore filenames, image names and table values unless the sentence directs the reader somewhere; leave bilingual source blockquotes verbatim.
+
+### 2. Resolve the printed page before linking
+Use the surrounding sentence and headings, the chapter map and the page-marked source; consult the contents or PDF if the destination is unclear.
+Link a whole section to its page route, a subsection to its heading, and a range spanning sections to the one or few destinations the sentence needs.
+For same-page links use `#heading`; for other pages use the absolute route, with `#heading` when needed.
+If several targets still fit, report the passage and ask rather than guessing.
+
+### 3. Replace and verify one occurrence at a time
+Use the destination title as link text rather than 「第 12 頁」 unless the number itself matters.
+Preserve the rule's meaning, frontmatter and Markdown structure; reread each changed sentence.
+```bash
+uv run python scripts/proofread_scan.py --json <edited-paths>
+```
+Check fragment-only targets against their headings and recheck reversed page references separately.
+Gate: `proofread_scan.py --json <edited-paths>` reports no broken new routes or anchors; check WARNs even on exit 0, and treat exit 2 as an incomplete scan.
+Report files changed, references converted and any unresolved destinations, including remaining navigational `page_ref` hits.
+
+## Invariants
+
+- Read `style-decisions.json.deployment` before writing an absolute link: prefix `base_path` for `blog` or `github-pages`, otherwise use an empty prefix. Literal Markdown routes do not acquire Astro's base automatically; a missing prefix gives a 404 on subpath deployments and `export_site.py` rejects the export. Same-page fragments never need the prefix.
