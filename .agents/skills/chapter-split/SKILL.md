@@ -1,190 +1,71 @@
 ---
 name: chapter-split
-description: Use when extracted rulebook markdown needs to be split into semantic documentation files and navigation. Trigger this skill from `init-doc`, future append/add-document flows, or whenever regenerated `_pages.md` source invalidates the existing chapter map. Do not use this skill for temporary translation chunking; that belongs to a separate draft-only translation workflow.
+description: Use when extracted pages need publishable chapters and navigation during setup, after adding a PDF, or when regenerated source invalidates the map.
 ---
 
-# Chapter Split
+# Split chapters
 
-## Overview
+Map semantic publication boundaries, not temporary translation chunks. Plan navigation across the whole collection before assigning physical pages within each PDF.
 
-Split one or more extracted `_pages.md` sources into semantic documentation files, then regenerate site navigation from the resulting chapter map.
+## State
 
-**Core principle:** Keep publication structure semantic and stable; do not overload chapter split with temporary translation chunking.
+| File | Role | Written by |
+| --- | --- | --- |
+| `style-decisions.json` | Formatting, proper nouns, bilingual mode | `style_decisions.py` (read only here) |
+| `chapters.json` | Approved split and navigation map | Coordinator; `merge_multi.py` for multiple PDFs |
 
-**Multi-source support:** When multiple `_pages.md` files exist, each PDF is planned independently and merged into a single `chapters.json`.
+## Steps
 
-## The Process
+### 1. Resolve scope
+Scan `data/markdown/*_pages.md` and resolve `$ARGUMENTS` or the caller’s scope. Require readable `extract_pdf.py` output with intact page markers. Reuse existing style decisions and the caller’s `preserve_images`; if missing ask「切分後要保留圖片嗎？」 For multiple PDFs ask「每份 PDF 要用哪個網址代號、標題？側欄順序怎麼排？」 Default to root `chapters.json` unless the caller names another path.
 
-### Step 1: Resolve Scope and Preconditions
+### 2. Plan in order
+Freeze source pages, style decisions, existing map and docs tree. Dispatch the work units below in order: topology across all sources, then TOC and wordcount per PDF. Use `.state/chapter-split/topology.draft.json` and `.state/chapter-split/chapters.draft.json`; isolate per-source config drafts in multi-PDF runs. Collect each result before its successor takes ownership; planners never write the final map.
 
-1. Resolve source pages markdown from `$ARGUMENTS` or the caller handoff.
-2. Require one or more `_pages.md` sources produced by `extract_pdf.py`.
-3. Require `style-decisions.json` if present; reuse existing formatting and proper-noun decisions instead of re-asking.
-4. Reuse the caller's image retention decision if available:
-   - `preserve_images = true` → enable image manifest handling
-   - `preserve_images = false` → disable images in split config
-5. Default config output is `chapters.json` unless the caller explicitly provides another path.
-6. If 2 or more source files are in scope, treat them as one coordinated planning run. Do not optimize each file in isolation.
+Use source TOC/subheadings; keep top-level routes stable and put subdivisions in nested `files` paths such as `equipment/weapons`. Numbered parts are valid only for actual source headings. Without trustworthy subheadings, retain the oversized chapter and flag it. Collapse a thin landing plus one real page; single-page sections become direct links, not one-item groups.
 
-#### Multi-Source Detection
+Before finalizing, ask for a decision on unresolved critical topology or wordcount issues. Report every TOC `risk_notes` entry in zh-TW even without `unresolved_critical`: an unavoidable table/list cut needs an explicit tradeoff.
 
-Scan `data/markdown/*_pages.md`:
-- **1 file** → single PDF flow (existing logic, produce `chapters.json` directly)
-- **Multiple files** → multi PDF flow:
-  1. Ask user for slug, title, and order per PDF
-  2. For each PDF, dispatch TOC planner + wordcount planner independently (Step 3)
-  3. Each planner outputs `chapters_<name>.json`
-  4. Run `uv run python scripts/merge_multi.py chapters_*.json` to produce `chapters.json`
-  5. Continue with split execution as normal (Step 5)
-
-### Step 2: Track Progress
-
-Each stage below has its own explicit **Verification:** check (draft config paths, split/nav script exit codes, output validation in Step 6) — that is the authoritative record of what's done. If a task-tracking tool is available in this session, create one item per stage for visibility:
-- topology planning
-- split planning
-- image split policy
-- split execution
-- navigation regeneration
-- output validation
-
-### Step 3: Draft Chapter Config with Three Focused Agents
-
-Run split planning with three focused agents.
-Pipeline: `topology-planner -> toc-planner -> wordcount-planner`.
-
-Split policy for both planners:
-- Prefer semantic chapter/file boundaries from the source TOC or clear in-text subheadings.
-- Do not break one long chapter into generic numbered parts like `1`, `2`, `3`, `part-1`, or `一`, `二`, `三` unless those are the actual source headings.
-- When a long chapter needs internal subdivision, keep the top-level section slug stable and use nested file paths inside `files` (for example `equipment/weapons`) so the output can use subdirectories.
-- If no trustworthy subordinate headings exist, keep the chapter as one file and surface the risk instead of inventing arbitrary numbered splits.
-- Do not create a menu group that would contain only one Markdown page unless that section is intentionally a direct-link singleton after navigation generation.
-- If a section would only have one nearly empty landing page plus one real child page, collapse it before writing `chapters.json`.
-- Use current docs tree and existing `chapters.json` as topology evidence when they exist.
-- Never use a reserved top-level section slug (`index`, `404`, `_astro`, `pagefind`); `index/index.md` would replace the home page. `split_chapters.py` and `generate_nav.py` reject them. Name a back-of-book index `book-index`, and repair an existing project with `uv run python scripts/rename_chapter.py --from index --to book-index`, then rerun `generate_nav.py`.
-
-1. Create draft config path:
-   - `.state/chapter-split/chapters.draft.json`
-2. Create draft topology path:
-   - `.state/chapter-split/topology.draft.json`
-3. Dispatch topology planner using `./split-topology-planner-prompt.md` to decide section grouping, direct-link singletons, and cross-document balance.
-4. Dispatch toc planner using `./split-planner-prompt.md` to generate TOC-aligned draft `chapters_config`.
-5. Dispatch wordcount planner using `./split-wordcount-planner-prompt.md` to rebalance file granularity based on word count while preserving TOC order.
-6. If topology planner or wordcount planner reports unresolved critical issues, stop and ask user in Traditional Chinese before writing the final config.
-7. Read the toc planner's `risk_notes` even when there is no `unresolved_critical` entry — `risk_notes` is where a table/list-split-across-boundary conflict (see `split-planner-prompt.md`) gets recorded when neither adjustment fits. Report any non-empty `risk_notes` to the user in Traditional Chinese before writing the final config; do not silently accept a boundary that cuts through a table.
-
-### Step 4: Finalize Config and Image Policy
-
-Before writing the final config:
-- if `preserve_images = true`, include:
-
-```json
-{
-  "images": {
-    "enabled": true,
-    "assets_dir": "docs/src/assets/extracted",
-    "repeat_file_size_threshold": 5
-  }
-}
+### 3. Finalize the map
+For one PDF write the approved config directly. For multiple PDFs finalize `chapters_<name>.json` per source using the agreed slug, title and order, then merge:
+```bash
+uv run python scripts/merge_multi.py chapters_*.json
 ```
+Gate (multi-source): `uv run python scripts/merge_multi.py chapters_*.json` exits 0.
 
-- if `preserve_images = false`, include:
-
+Set image policy on the final config according to the original choice:
 ```json
-{
-  "images": {
-    "enabled": false
-  }
-}
+{"images":{"enabled":true,"assets_dir":"docs/src/assets/extracted","repeat_file_size_threshold":5}}
 ```
-
-#### Bilingual mode
-
-Read `style-decisions.json` for `translation_mode.mode`.
-If `mode == "bilingual"`, add to the final config:
-
 ```json
-{
-  "mode": "bilingual"
-}
+{"images":{"enabled":false}}
 ```
+For `translation_mode.mode == "bilingual"`, add `{"mode":"bilingual"}`. Leave `output_dir` unchanged: the splitter appends `bilingual/`.
 
-`split_chapters.py` will resolve the effective output path as `<output_dir>/bilingual/`. Do NOT manually set `output_dir` to include `bilingual/` — the script handles that automatically.
-
-Write the final config to `chapters.json` unless the caller explicitly provided another config path.
-
-### Step 5: Execute Split and Regenerate Navigation
-
-Run:
-
+### 4. Split and generate navigation
 ```bash
 uv run python scripts/split_chapters.py
 uv run python scripts/generate_nav.py
 ```
+For another config path use `split_chapters.py --config <CONFIG_PATH>` and sync the config to root `chapters.json` **before** generating navigation: the generator reads only that file. Check direct links for singletons and autogenerated groups for multi-page sections. The splitter writes `_meta.yml` for group labels, order and nesting; multi-source sidebars use these files, not manual `astro.config.mjs` entries.
+Gate: `uv run python scripts/generate_nav.py` exits 0 after a successful split.
 
-If a non-default config path is used, pass it to `split_chapters.py --config <CONFIG_PATH>`.
-Current limitation: `generate_nav.py` still reads root `chapters.json`, so callers using another config path must sync it back to root before regenerating navigation.
-
-Navigation behavior:
-- `generate_nav.py` flattens single-file sections into direct sidebar links.
-- Multi-file sections use Starlight autogenerate groups.
-- `split_chapters.py` generates `_meta.yml` files for all group nodes (chapters and nested file groups), used by the `starlight-auto-sidebar` plugin for sidebar label, ordering, and nesting.
-- For multi-source projects, the sidebar is fully driven by `_meta.yml` files rather than manual sidebar entries in `astro.config.mjs`.
-
-### Step 6: Validate Output Quality
-
-Validate:
-- heading continuity
-- page coverage completeness
-- image path integrity
-- frontmatter correctness
-- no table or enumerated list split across a file boundary: for every generated file, check whether its first content block right after frontmatter is a bare list/table item whose number is greater than 1 (e.g. it starts at "91" instead of "1"). This is a strong signal that a table was cut mid-way by the page-range boundary and the planner's own self-check (in `split-planner-prompt.md`) was missed or its `risk_notes` was ignored. If found, do not treat it as acceptable output — move the orphaned rows into the file that owns the rest of the table (matching its existing table/list format exactly) before handing off.
-
-Preview if needed:
-
+### 5. Validate and hand off
+Check heading continuity, complete page coverage, image paths and frontmatter. At **every** file boundary inspect the first block after frontmatter: a bare numbered row starting above 1 can be a continued table or list. Move orphaned rows back to the owning file in its exact format. Stop on repeated structural damage or irreconcilable navigation. Preview if needed:
 ```bash
 cd docs && bun dev
 ```
+Return the map and validated docs. `init-doc` resumes at progress tracking; manual runs continue to `/bilingual-translate` in bilingual mode, otherwise `/translate`.
 
-### Step 7: Handoff
+## Invariants
 
-Return the finalized chapter map and generated docs to the caller:
-- `init-doc` should continue with progress tracker creation and final gate
-- manual invocations: if `translation_mode.mode == "bilingual"`, next skill is `/bilingual-translate`; otherwise continue to `/translate` or `/super-translate`
+- Never use `index`, `404`, `_astro` or `pagefind` as top-level slugs: they collide with site routes/build output. Use `book-index` for a back-of-book index. Repair an existing collision with `uv run python scripts/rename_chapter.py --from index --to book-index`, then rerun `generate_nav.py`.
+- Regenerated page markers, revised TOC interpretation or changed image policy invalidate the affected map or outputs; repeat the affected stages.
 
-## Work Units
+## Work units
 
-Each planner is one delegated work unit, dispatched in pipeline order. Its brief is colocated with this skill:
-
-| Unit | Brief | Placeholders |
-| --- | --- | --- |
-| topology-planner | `./split-topology-planner-prompt.md` | `<SOURCE_PAGES_FILE>`, `<CURRENT_CHAPTERS_JSON>`, `<DOCS_TREE_SUMMARY>`, `<DRAFT_TOPOLOGY_PATH>` |
-| toc-planner | `./split-planner-prompt.md` | `<SOURCE_PAGES_FILE>`, `<DRAFT_CONFIG_PATH>` |
-| wordcount-planner | `./split-wordcount-planner-prompt.md` | `<SOURCE_PAGES_FILE>`, `<DRAFT_CONFIG_PATH>` |
-
-## Progress Sync Contract (Required)
-
-1. If using task tracking, keep it updated at every step.
-2. Mark blockers immediately and include failing command/context.
-3. Mark split complete only after output validation succeeds.
-
-## When to Stop and Ask for Help
-
-Stop when:
-- extracted source is unreadable or page markers are broken
-- chapter split planners cannot produce a usable config
-- split output corrupts structure repeatedly
-- navigation regeneration cannot be reconciled safely
-
-## When to Revisit Earlier Steps
-
-Return to earlier steps when:
-- source markdown is regenerated
-- TOC interpretation changes
-- image retention policy changes
-
-## Red Flags
-
-Never:
-- use this skill for temporary translation chunking
-- invent arbitrary numbered split files when the source has no matching heading
-- skip validation before handing results back to the caller
+| Unit | Brief file | Exclusive write path | Returns |
+| --- | --- | --- | --- |
+| Topology | [Topology brief](split-topology-planner-prompt.md) | `<DRAFT_TOPOLOGY_PATH>` | Grouping decisions, singleton risks, critical issues |
+| TOC | [TOC brief](split-planner-prompt.md) | `<DRAFT_CONFIG_PATH>` | TOC-aligned config, evidence, boundary risks |
+| Wordcount | [Wordcount brief](split-wordcount-planner-prompt.md) | Same `<DRAFT_CONFIG_PATH>` after TOC returns | Rebalanced config, estimates, exceptions, critical issues |
