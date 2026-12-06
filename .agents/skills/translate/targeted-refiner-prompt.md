@@ -3,10 +3,9 @@
 After failed review, send located blocks and enough neighboring context for repair, not the whole chapter for local findings.
 
 ```text
-Project: <ABSOLUTE_PROJECT_ROOT>
 Source: <ABSOLUTE_TARGET_FILE>
 Registered draft: <ABSOLUTE_DRAFT_FILE>
-Relevant book/chapter context: <RELEVANT_CONTEXT_JSON>
+Relevant chapter context: <RELEVANT_CONTEXT_JSON>
 Reviewer findings: <FINDINGS_JSON>
 Source and draft blocks: <AFFECTED_BLOCKS_WITH_NEIGHBOURS>
 
