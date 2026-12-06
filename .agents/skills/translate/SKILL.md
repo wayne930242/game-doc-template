@@ -98,6 +98,7 @@ Report partial scope only; once every entry is completed, run `check-completenes
 uv run python scripts/translation_completion.py --json
 ```
 Gate: `translation_completion.py --json` exits 0 (final homepage/navigation, glossary/style/terms/context, production `docs/dist/`, search index); report `final-proofread` as a separate next release step, never auto-run it.
+A worker that declines a passage is not a tool failure: rerun only that passage with another available model; if it is still declined, keep the English in the draft with `<!-- untranslated: <reason> -->` before it, list it in the report, and finish the chapter.
 Stop on unrecoverable structure/writeback/tool failure or user interruption; ask for rare characters, proper names, puns or cultural adaptations when evidence cannot settle the reading.
 
 ## Work units

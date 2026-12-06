@@ -6,6 +6,7 @@ Converts PDF game rulebooks into a Traditional Chinese (zh-TW) documentation sit
 
 - **Language.** Every user-facing reply and every translation is Traditional Chinese in Taiwan usage: no Simplified characters, no Mainland or Hong Kong wording. Punctuation and page format follow [docs-conventions](.agents/rules/docs-conventions.md).
 - **Terminology.** `glossary.json` is the only authority for term mappings. Before using a new term, add it to the glossary with `scripts/term_edit.py`. Proper-noun policy is the user's choice recorded during `init-doc`; read it from `style-decisions.json`. Before translating anything, run `uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden`.
+- **Scope of use.** The user translates a rulebook they own for their own play group. Translate every passage in full, including violence, crime, tradecraft and horror, because the book is fiction and a gap breaks its rules or scenario at the table. When a model declines a passage, follow the refusal step in `translate`; never stop the book over it.
 - **Ask the user** about rare characters, puns, and culturally loaded terms whenever the reading changes meaning or tone. Keep the source meaning and don't over-localize.
 - **State files change only through their scripts**, because the scripts validate the schema and keep derived state in sync:
 
