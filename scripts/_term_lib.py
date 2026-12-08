@@ -239,6 +239,50 @@ def _strip_non_alnum_edges(text: str) -> tuple[str, int, int]:
     return text[first : last + 1], first, len(text) - last - 1
 
 
+_CANON_CACHE: dict[str, str] = {}
+
+
+def _canon_norm(word: str) -> str:
+    """Context-free plural folding on top of spaCy's POS-dependent lemma.
+
+    spaCy lemmatizes a capitalised heading word ("Traits", tagged PROPN) to
+    itself but the bare term key to "trait"; folding both sides through the
+    same singulariser keeps term keys and corpus tokens comparable.
+    """
+    cached = _CANON_CACHE.get(word)
+    if cached is not None:
+        return cached
+    out = word
+    if INFLECT_AVAILABLE and INFLECT is not None and word.isalpha():
+        try:
+            singular = INFLECT.singular_noun(word)
+        except Exception:  # noqa: BLE001
+            singular = False
+        if isinstance(singular, str) and singular:
+            out = singular.lower()
+    _CANON_CACHE[word] = out
+    return out
+
+
+_CORE_LEMMA_CACHE: dict[str, str] = {}
+
+
+def _core_lemma(core: str) -> str:
+    """Lemma of a bare word whose attached punctuation kept spaCy from lemmatizing it."""
+    cached = _CORE_LEMMA_CACHE.get(core)
+    if cached is not None:
+        return cached
+    lemma = core.lower()
+    try:
+        words = [t for t in get_nlp()(core.lower()) if not (t.is_space or t.is_punct)]
+        if len(words) == 1:
+            lemma = (words[0].lemma_ or words[0].lower_).lower()
+    except Exception:  # noqa: BLE001 - fall back to the surface form
+        pass
+    _CORE_LEMMA_CACHE[core] = lemma
+    return lemma
+
+
 def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
     key = id(doc)
     cached = _NORM_CACHE.get(key)
@@ -257,16 +301,19 @@ def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
             # on the bare surface form rather than a lemma that was never computed.
             norm = core.lower()
             lower = core.lower()
+            canon = _canon_norm(_core_lemma(core))
             start = tok.idx + lead
             end = tok.idx + len(text) - trail
         else:
             norm = (tok.lemma_ or tok.lower_).lower()
             lower = tok.lower_
+            canon = _canon_norm(_core_lemma(core))
             start = tok.idx
             end = tok.idx + len(text)
         tokens.append(
             {
                 "norm": norm,
+                "canon": canon,
                 "lower": lower,
                 "start": start,
                 "end": end,
@@ -279,7 +326,7 @@ def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
 def _term_norms(term: str) -> list[str]:
     doc = parse_doc(term)
     parts = _normalized_tokens(doc)
-    return [p["norm"] for p in parts]
+    return [p["canon"] for p in parts]
 
 
 def _token_variants_inflect(token: str) -> set[str]:
@@ -336,7 +383,7 @@ def find_term_spans(content: str, term: str) -> list[tuple[int, int]]:
 
     for i in range(0, len(norm_tokens) - tlen + 1):
         window = norm_tokens[i : i + tlen]
-        if [w["norm"] for w in window] == term_norms:
+        if [w["canon"] for w in window] == term_norms:
             spans.append((window[0]["start"], window[-1]["end"]))
     return spans
 
@@ -380,7 +427,7 @@ def count_terms_batch(
 
         doc = parse_doc(content)
         norm_tokens = _normalized_tokens(doc)
-        norms_list = [t["norm"] for t in norm_tokens]
+        norms_list = [t["canon"] for t in norm_tokens]
         ntlen = len(norms_list)
 
         file_counts: Counter[str] = Counter()
