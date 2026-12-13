@@ -338,6 +338,11 @@ def find_term_spans(content: str, term: str) -> list[tuple[int, int]]:
         window = norm_tokens[i : i + tlen]
         if [w["norm"] for w in window] == term_norms:
             spans.append((window[0]["start"], window[-1]["end"]))
+    if not spans:
+        # Lemmas depend on context ("resting die" alone -> rest die; in prose -> resting die),
+        # so fall back to the surface-form plural/singular regex when spaCy finds nothing.
+        pattern = _term_pattern_inflect(term)
+        spans = [(m.start(), m.end()) for m in pattern.finditer(content)]
     return spans
 
 
@@ -399,6 +404,19 @@ def count_terms_batch(
             total, pf = results[term]
             pf[rel] = count
             results[term] = (total + count, pf)
+
+    if SPACY_AVAILABLE:
+        # Context-dependent lemmas can hide a term entirely; retry misses by surface form.
+        for term in terms:
+            if results[term][0]:
+                continue
+            pattern = _term_pattern_inflect(term)
+            for rel, content in corpus.items():
+                count = len(pattern.findall(content))
+                if count > 0:
+                    total, pf = results[term]
+                    pf[rel] = count
+                    results[term] = (total + count, pf)
 
     return results
 

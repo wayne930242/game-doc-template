@@ -108,3 +108,30 @@ def test_normalized_tokens_strips_markdown_table_pipes_from_edges(monkeypatch):
     assert "bolia" in norms
     assert "naus" in norms
     assert not any(norm.startswith("|") or norm.endswith("|") for norm in norms)
+
+
+def _simulate_spacy_lemma_miss(monkeypatch):
+    """Lemmas are context-dependent ("resting die" -> "rest die" alone, but not in prose)."""
+    monkeypatch.setattr(tl, "SPACY_AVAILABLE", True)
+    monkeypatch.setattr(tl, "parse_doc", lambda _content: None)
+    monkeypatch.setattr(tl, "_normalized_tokens", lambda _doc: [{"norm": "x", "start": 0, "end": 1}] * 3)
+    monkeypatch.setattr(tl, "_term_norms", lambda _term: ["no-match"])
+
+
+def test_find_term_spans_falls_back_to_surface_form_when_lemma_misses(monkeypatch):
+    _simulate_spacy_lemma_miss(monkeypatch)
+    content = "Roll the resting die. Two resting dice remain."
+
+    spans = tl.find_term_spans(content, "resting die")
+
+    assert [content[s:e].lower() for s, e in spans] == ["resting die", "resting dice"]
+
+
+def test_count_terms_batch_falls_back_to_surface_form_when_lemma_misses(monkeypatch):
+    _simulate_spacy_lemma_miss(monkeypatch)
+    corpus = {"docs/a.md": "Roll the resting die.", "docs/b.md": "nothing here"}
+
+    results = tl.count_terms_batch(corpus, ["resting die", "absent term"])
+
+    assert results["resting die"] == (1, {"docs/a.md": 1})
+    assert results["absent term"] == (0, {})
