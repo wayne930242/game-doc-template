@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import json
 import re
 import sys

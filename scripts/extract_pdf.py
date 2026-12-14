@@ -18,6 +18,7 @@ PDF 提取工具
     data/markdown/images/<檔名>/manifest.json - 圖片位置與尺寸資訊
 """
 
+import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import argparse
 import json
 import re

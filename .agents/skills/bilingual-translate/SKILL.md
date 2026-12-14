@@ -42,7 +42,7 @@ uv run python scripts/bilingual_prep.py <SOURCE_FILE> <DRAFT_FILE>
 Gate: `bilingual_prep.py` exits 0 and each draft contains `<!-- TODO: 翻譯 -->` placeholders.
 
 ### 4. Fill and write back
-Freeze each draft's glossary, style decisions and [translator style](../translate/translator-style.md); dispatch the wave together.
+Freeze each draft's glossary, style decisions and [translator style](../translate/translator-style.md); `scripts/translate_brief.py <TARGET_FILE> --draft <DRAFT_FILE> --source <DRAFT_FILE>` builds the glossary subset and style parts from the draft text. Dispatch the wave together.
 Collect every return before mutating shared state; failures block only affected chapters.
 Group shared terminology questions at the wave boundary and revalidate affected drafts before writeback.
 Require `self_review_pass: true`, then write successful drafts in chapter order to their bilingual destinations; only then mark each completed.

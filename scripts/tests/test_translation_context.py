@@ -68,6 +68,7 @@ def run_cli(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args, "--project-root", str(root)],
         text=True,
+        encoding="utf-8",
         capture_output=True,
         check=False,
     )
@@ -251,3 +252,70 @@ def test_status_requires_only_decision_refresh_for_glossary_or_style_changes(tmp
         "status": "ready",
         "reasons": [],
     }
+
+
+FIRST = "docs/src/content/docs/rules/first.md"
+SECOND = "docs/src/content/docs/rules/second.md"
+
+
+def test_set_book_and_set_chapter_merge_and_finalize(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    assert run_cli(tmp_path, "init").returncode == 0
+
+    book = {
+        "subject": "A rules reference.",
+        "structure": "Rules in play order.",
+        "tone": "Direct.",
+        "core_concepts": ["Moves"],
+        "translation_priorities": ["Keep distinctions"],
+    }
+    assert run_cli(tmp_path, "set-book", "--json", json.dumps(book)).returncode == 0
+    first = {"summary": "S1", "role": "R1", "key_terms": ["Move"]}
+    second = {"summary": "S2", "role": "R2", "depends_on": [FIRST]}
+    assert run_cli(tmp_path, "set-chapter", FIRST, "--json", json.dumps(first)).returncode == 0
+    assert run_cli(tmp_path, "set-chapters", "--json", json.dumps({SECOND: second})).returncode == 0
+
+    context = load_context(tmp_path)
+    assert context["book_summary"]["core_concepts"] == ["Moves"]
+    assert context["chapters"][FIRST]["key_terms"] == ["Move"]
+    assert context["chapters"][SECOND]["depends_on"] == [FIRST]
+    assert context["chapters"][FIRST]["id"] == "first"  # untouched fields survive
+    assert context["_meta"]["status"] == "draft"
+    assert run_cli(tmp_path, "finalize").returncode == 0
+    assert run_cli(tmp_path, "status", "--require-ready").returncode == 0
+
+
+def test_set_chapter_partial_merge_keeps_other_fields_and_resets_ready(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    run_cli(tmp_path, "init")
+    complete_context(tmp_path)
+    assert run_cli(tmp_path, "finalize").returncode == 0
+
+    result = run_cli(tmp_path, "set-chapter", str(tmp_path / FIRST), "--json", '{"role": "New role"}')
+
+    assert result.returncode == 0, result.stderr
+    chapter = load_context(tmp_path)["chapters"][FIRST]
+    assert chapter["role"] == "New role" and chapter["summary"] == "Summary for first"
+    assert run_cli(tmp_path, "status", "--require-ready").returncode != 0
+
+
+def test_set_commands_reject_bad_input_without_writing(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    run_cli(tmp_path, "init")
+    before = (tmp_path / "data" / "translation-context.json").read_text(encoding="utf-8")
+
+    bad = [
+        ("set-book", "--json", '{"mood": "x"}'),
+        ("set-book", "--json", '{"core_concepts": "not a list"}'),
+        ("set-book", "--json", "not json"),
+        ("set-chapter", FIRST, "--json", '{"summary": 3}'),
+        ("set-chapter", FIRST, "--json", '{"depends_on": ["nope.md"]}'),
+        ("set-chapter", FIRST, "--json", '{"depends_on": ["%s"]}' % FIRST),
+        ("set-chapter", "missing.md", "--json", '{"summary": "x"}'),
+        ("set-chapters", "--json", '{"%s": {"summary": "ok"}, "%s": {"bogus": 1}}' % (FIRST, SECOND)),
+    ]
+    for args in bad:
+        result = run_cli(tmp_path, *args)
+        assert result.returncode == 1, args
+        assert "錯誤" in result.stderr
+    assert (tmp_path / "data" / "translation-context.json").read_text(encoding="utf-8") == before
