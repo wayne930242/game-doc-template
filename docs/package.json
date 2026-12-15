@@ -11,6 +11,9 @@
     "test": "node --test search/**/*.test.mjs build/**/*.test.mjs",
     "verify-search": "node search/verify.mjs"
   },
+  "overrides": {
+    "vite": "6.4.6"
+  },
   "dependencies": {
     "@astrojs/starlight": "0.37.6",
     "astro": "5.17.3",
