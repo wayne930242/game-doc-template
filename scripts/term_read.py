@@ -89,6 +89,8 @@ def main() -> None:
     forbidden_map: dict[str, str] = {}  # forbidden_variant -> parent_term
     for term, entry in managed_terms:
         all_search_terms.append(term)
+        if entry.get("original_term"):
+            all_search_terms.append(entry["original_term"])
         for forbidden in entry.get("forbidden", []):
             all_search_terms.append(forbidden)
             forbidden_map[forbidden] = term
@@ -97,6 +99,9 @@ def main() -> None:
 
     for term, _entry in managed_terms:
         total, files = batch_results.get(term, (0, {}))
+        if total == 0 and _entry.get("original_term"):
+            # Source form recorded on the entry (e.g. "Hot Blooded" for key "Hot Blood").
+            total, files = batch_results.get(_entry["original_term"], (0, {}))
         term_usage.append({"term": term, "count": total, "files": files})
         if total == 0:
             missing_terms.append({"term": term})

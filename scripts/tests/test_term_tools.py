@@ -301,3 +301,44 @@ def test_run_batch_is_all_or_nothing_on_invalid_status(monkeypatch, tmp_path):
     monkeypatch.setattr(te, "save_glossary", lambda _p, g: saves.append(g))
     assert te.run_batch(_batch_args(batch, no_cal=True), {"_meta": {"updated": ""}}) is False
     assert saves == []
+
+
+def test_term_read_searches_original_term_when_term_count_is_zero(monkeypatch, capsys):
+    args = argparse.Namespace(
+        root=None,
+        glossary=Path("glossary.json"),
+        schema=Path("glossary.schema.json"),
+        json=False,
+        reindex=False,
+        unknown_min_frequency=3,
+        unknown_limit=20,
+        fail_on_forbidden=False,
+        fail_on_missing=True,
+        no_schema_validate=True,
+    )
+    monkeypatch.setattr(tr, "parse_args", lambda: args)
+    monkeypatch.setattr(tr, "resolve_root", lambda _root: tr.PROJECT_ROOT)
+    monkeypatch.setattr(
+        tr,
+        "load_glossary",
+        lambda _path: {
+            "_meta": {},
+            "Hot Blood": {
+                "status": "approved",
+                "is_term": True,
+                "original_term": "Hot Blooded",
+            },
+        },
+    )
+    monkeypatch.setattr(tr, "load_or_build_index", lambda _root, force: ({}, "fp"))
+    monkeypatch.setattr(
+        tr,
+        "count_terms_batch",
+        lambda _corpus, _terms: {
+            "Hot Blood": (0, {}),
+            "Hot Blooded": (2, {"docs/a.md": 2}),
+        },
+    )
+    monkeypatch.setattr(tr, "extract_candidates", lambda _corpus, min_frequency: [])
+
+    tr.main()  # must not SystemExit: the term is found via original_term
