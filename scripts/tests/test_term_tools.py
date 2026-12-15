@@ -1,3 +1,5 @@
+"""Exercise glossary commands and batch evidence with temporary inputs under pytest."""
+
 from __future__ import annotations
 
 import argparse
@@ -6,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import _term_lib as tl
 import term_edit as te
 import term_generate as tg
 import term_read as tr
@@ -257,6 +260,52 @@ def test_load_batch_rejects_unknown_field(tmp_path):
         raise AssertionError("expected ValueError")
 
 
+@pytest.mark.parametrize("field", ["mark_term", "unmark_term", "keep_english", "remove"])
+@pytest.mark.parametrize("suffix", ["tsv", "json"])
+def test_invalid_boolean_rejects_whole_batch(
+    field: str, suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    if suffix == "tsv":
+        text = f"# edits\nterm\t{field}\nMove\tyes\n\nHarm\tyse\n"
+        row = 5
+    else:
+        text = json.dumps([{"term": "Move", field: True}, {"term": "Harm", field: "yse"}])
+        row = 2
+    path = tmp_path / f"e.{suffix}"
+    path.write_text(text, encoding="utf-8")
+    glossary = {"_meta": {"description": "x", "updated": ""}, "Move": {"zh": "動作"}, "Harm": {"zh": "傷害"}}
+    dest = tmp_path / "glossary.json"
+    before = json.dumps(glossary)
+    dest.write_text(before, encoding="utf-8")
+    assert not te.run_batch(_batch_args(path, glossary=dest, no_cal=True), glossary)
+    error = capsys.readouterr().out
+    assert f"row {row}" in error and field in error and "yse" in error
+    assert dest.read_text(encoding="utf-8") == before and glossary == json.loads(before)
+
+
+@pytest.mark.parametrize("value", ["0", "false", "No", " n ", False, 0])
+def test_batch_accepts_false_values(tmp_path: Path, value: str | bool | int) -> None:
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([{"term": "Move", "remove": value}]), encoding="utf-8")
+    assert te.load_batch(path)[0]["remove"] is False
+
+
+@pytest.mark.parametrize("line", ["Move\tyes\textra", "Move"])
+def test_tsv_rejects_wrong_width_before_editing(tmp_path: Path, line: str) -> None:
+    path = tmp_path / "e.tsv"
+    path.write_text(f"term\tremove\nHarm\tyes\n{line}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="row 3.*2.*column"):
+        te.load_batch(path)
+
+
+@pytest.mark.parametrize("text", ["", "\n# placeholder\n", "term\tremove\tremove\nMove\tno\tyes\n"])
+def test_tsv_requires_a_valid_header(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "e.tsv"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="header"):
+        te.load_batch(path)
+
+
 def test_run_batch_applies_all_edits_with_single_save_and_one_corpus_load(monkeypatch, tmp_path):
     batch = tmp_path / "e.json"
     batch.write_text(
@@ -274,7 +323,16 @@ def test_run_batch_applies_all_edits_with_single_save_and_one_corpus_load(monkey
     monkeypatch.setattr(te, "load_json", lambda _p, default: cache or default)
     monkeypatch.setattr(te, "save_json", lambda _p, payload: cache.update(payload))
     monkeypatch.setattr(te, "ensure_cache_dir", lambda: None)
-    monkeypatch.setattr(te, "build_corpus", lambda _r: (loads.append(1) or {"a.md": "harm harm luck"}, "fp"))
+    corpus = {"a.md": "harm harm luck", "b.md": "luck\n" * 10}
+    monkeypatch.setattr(te, "build_corpus", lambda _r: (loads.append(1) or corpus, "fp"))
+    calls: list[tuple[str, str]] = []
+    find_spans = tl.find_term_spans
+
+    def track_spans(text: str, term: str) -> list[tuple[int, int]]:
+        calls.append((text, term))
+        return find_spans(text, term)
+
+    monkeypatch.setattr(tl, "find_term_spans", track_spans)
     monkeypatch.setattr(te, "save_glossary", lambda _p, g: saves.append(dict(g)))
 
     assert te.run_batch(_batch_args(batch), glossary) is True
@@ -282,6 +340,10 @@ def test_run_batch_applies_all_edits_with_single_save_and_one_corpus_load(monkey
     assert len(saves) == 1 and len(loads) == 1
     assert glossary["Stress"]["zh"] == "壓力" and glossary["Harm"]["status"] == "candidate"
     assert set(cache["terms"]) == {"Harm", "Luck"}  # managed Stress needs no evidence
+    assert sorted(calls) == sorted((text, term) for text in corpus.values() for term in ("Harm", "Luck"))
+    for term, entry in cache["terms"].items():
+        assert (entry["count"], entry["files"]) == tl.count_term(corpus, term)
+        assert entry["contexts"] == tl.sample_contexts(corpus, term, limit=8)
 
 
 def test_run_batch_no_cal_skips_corpus(monkeypatch, tmp_path):

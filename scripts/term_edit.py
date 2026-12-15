@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
+import _term_lib
 from _term_lib import (
     CAL_CACHE,
     DEFAULT_GLOSSARY,
@@ -18,13 +20,11 @@ from _term_lib import (
     PROJECT_ROOT,
     build_corpus,
     canonical_term_key,
-    count_term,
     ensure_cache_dir,
     is_managed_term,
     load_glossary,
     load_json,
     resolve_root,
-    sample_contexts,
     save_glossary,
     save_json,
 )
@@ -68,6 +68,20 @@ def require_term(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _evidence(corpus: dict[str, str], term: str) -> dict[str, Any]:
+    """Use the same spans for complete counts and up to eight example snippets."""
+    files: dict[str, int] = {}
+    contexts: list[str] = []
+    for rel, content in corpus.items():
+        spans = _term_lib.find_term_spans(content, term)
+        if spans:
+            files[rel] = len(spans)
+        for start, end in spans[:8 - len(contexts)]:
+            snippet = content[max(0, start - 24):end + 24].replace("\n", " ")
+            contexts.append(f"{rel}: ...{snippet}...")
+    return {"count": sum(files.values()), "files": files, "contexts": contexts}
+
+
 def run_calculation(args: argparse.Namespace, glossary: dict[str, Any]) -> None:
     require_term(args)
     input_term = args.term
@@ -90,15 +104,11 @@ def run_calculation(args: argparse.Namespace, glossary: dict[str, Any]) -> None:
         return
 
     corpus, fingerprint = build_corpus(args.root)
-    total, per_file = count_term(corpus, term)
-    contexts = sample_contexts(corpus, term, limit=8)
     payload = {
         "term": term,
         "input_term": input_term,
         "managed": False,
-        "count": total,
-        "files": per_file,
-        "contexts": contexts,
+        **_evidence(corpus, term),
         "root": str(args.root.relative_to(PROJECT_ROOT) if args.root.is_absolute() else args.root),
         "fingerprint": fingerprint,
         "calculated_at": now_iso(),
@@ -227,38 +237,75 @@ BATCH_FIELDS = {
 BATCH_BOOLS = {"mark_term", "unmark_term", "keep_english", "remove"}
 
 
-def _truthy(value: Any) -> bool:
-    return value is True or str(value).strip().lower() in {"1", "true", "yes", "y"}
-
-
-def load_batch(path: Path) -> list[dict[str, Any]]:
-    """Read edits from .json (list of objects) or .tsv (header row; `forbidden` split on `|`)."""
+def _batch_rows(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
+    """Yield JSON edit numbers or physical TSV line numbers, including skipped lines."""
     text = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".json":
         rows = json.loads(text)
-        if isinstance(rows, dict):
-            rows = [{"term": k, **v} for k, v in rows.items()]
-    else:
-        lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
-        header = lines[0].split("\t")
-        rows = [dict(zip(header, ln.split("\t"))) for ln in lines[1:]]
-    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise ValueError("batch file must hold a list of edit objects")
+        if not isinstance(rows, (list, dict)):
+            raise ValueError("batch file must hold a list of edit objects or a term map")
+        items = rows.items() if isinstance(rows, dict) else ((None, row) for row in rows)
+        for index, (term, row) in enumerate(items, 1):
+            if not isinstance(row, dict):
+                raise ValueError(f"row {index}: expected an edit object")
+            if term is not None and row.get("term", term) != term:
+                raise ValueError(f"row {index}: term does not match key {term!r}")
+            yield index, row if term is None else {"term": term, **row}
+        return
+
+    header = None
+    for index, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if header is None:
+            if "term" not in cells or len(set(cells)) != len(cells):
+                raise ValueError(f"row {index}: TSV header requires 'term' and unique column names")
+            unknown = set(cells) - BATCH_FIELDS
+            if unknown:
+                raise ValueError(f"row {index}: unknown TSV header field(s): {', '.join(sorted(unknown))}")
+            header = cells
+            continue
+        if len(cells) != len(header):
+            raise ValueError(f"row {index}: expected {len(header)} columns, got {len(cells)}")
+        yield index, dict(zip(header, cells, strict=True))
+    if header is None:
+        raise ValueError("missing TSV header; include a 'term' column")
+
+
+def load_batch(path: Path) -> list[dict[str, Any]]:
+    """Validate every row before applying any edits."""
     edits: list[dict[str, Any]] = []
-    for index, row in enumerate(rows, 1):
+    for index, row in _batch_rows(path):
         unknown = set(row) - BATCH_FIELDS
         if unknown:
             raise ValueError(f"row {index}: unknown field(s): {', '.join(sorted(unknown))}")
-        if not str(row.get("term", "")).strip():
-            raise ValueError(f"row {index}: missing term")
-        edit = {k: v for k, v in row.items() if v not in (None, "")}
+        term = row.get("term")
+        if not isinstance(term, str) or not term.strip() or term.strip() == "_meta":
+            raise ValueError(f"row {index}: supply a nonempty term other than '_meta'")
+        edit = {k: v for k, v in row.items() if v != "" and (v is not None or k in BATCH_BOOLS)}
+        for key in {"notes", "set_zh", "set_original_term"} & edit.keys():
+            if not isinstance(edit[key], str):
+                raise ValueError(f"row {index}: expected text for {key}")
         for key in BATCH_BOOLS & edit.keys():
-            edit[key] = _truthy(edit[key])
+            value = str(edit[key]).strip().lower()
+            if value in {"1", "true", "yes", "y"}:
+                edit[key] = True
+            elif value in {"0", "false", "no", "n"}:
+                edit[key] = False
+            else:
+                raise ValueError(f"row {index}: expected yes/no for {key}, got {edit[key]!r}")
+        if "status" in edit and edit["status"] not in ("approved", "candidate", "deprecated"):
+            raise ValueError(f"row {index}: invalid status {edit['status']!r}")
         forbidden = edit.get("forbidden", [])
         if isinstance(forbidden, str):
             forbidden = [f for f in forbidden.split("|") if f]
-        edit["forbidden"] = list(forbidden)
+        if not isinstance(forbidden, list) or not all(isinstance(f, str) and f for f in forbidden):
+            raise ValueError(f"row {index}: forbidden must contain nonempty strings")
+        edit["forbidden"] = forbidden
         edits.append(edit)
+    if not edits:
+        raise ValueError("batch file must contain at least one edit")
     return edits
 
 
@@ -279,8 +326,6 @@ def apply_edit(glossary: dict[str, Any], edit: dict[str, Any]) -> tuple[str, boo
     if "notes" in edit:
         entry["notes"] = edit["notes"]
     if "status" in edit:
-        if edit["status"] not in ("approved", "candidate", "deprecated"):
-            raise ValueError(f"{term}: invalid status {edit['status']!r}")
         entry["status"] = edit["status"]
     if edit.get("mark_term"):
         entry["is_term"] = True
@@ -300,23 +345,16 @@ def run_batch(args: argparse.Namespace, glossary: dict[str, Any]) -> bool:
     """Apply every edit with one load, one validation and one save (all-or-nothing)."""
     try:
         edits = load_batch(args.batch)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"❌ Cannot read batch file: {exc}")
         return False
-    unmanaged_before = {
-        canonical_term_key(e["term"])
-        for e in edits
-        if not is_managed_term(canonical_term_key(e["term"]), glossary.get(canonical_term_key(e["term"])))
-    }
+    terms = {canonical_term_key(edit["term"]) for edit in edits}
+    unmanaged_before = {term for term in terms if not is_managed_term(term, glossary.get(term))}
     touched: list[str] = []
-    try:
-        for edit in edits:
-            term, removed = apply_edit(glossary, edit)
-            if not removed:
-                touched.append(term)
-    except ValueError as exc:
-        print(f"❌ {exc}")
-        return False
+    for edit in edits:
+        term, removed = apply_edit(glossary, edit)
+        if not removed:
+            touched.append(term)
 
     schema = load_json(DEFAULT_GLOSSARY_SCHEMA, None)
     if schema is not None:
@@ -337,10 +375,8 @@ def run_batch(args: argparse.Namespace, glossary: dict[str, Any]) -> bool:
         corpus, fingerprint = build_corpus(args.root)
         cache = load_json(CAL_CACHE, {"terms": {}})
         for term in pending:
-            total, per_file = count_term(corpus, term)
             cache.setdefault("terms", {})[term] = {
-                "term": term, "managed": False, "count": total, "files": per_file,
-                "contexts": sample_contexts(corpus, term, limit=8),
+                "term": term, "managed": False, **_evidence(corpus, term),
                 "fingerprint": fingerprint, "calculated_at": now_iso(),
             }
         save_json(CAL_CACHE, cache)

@@ -29,12 +29,12 @@ Approve obvious mappings directly; use decide mode only for uncertain readings, 
 ```bash
 uv run python scripts/term_edit.py --term "<TERM>" --set-zh "<ZH>" --status approved --mark-term
 ```
-For many mappings, apply them in one call (one load, one validation, one save; all-or-nothing). `--batch` takes a `.json` list of objects or a `.tsv` with a header row; fields: `term`, `set_zh`, `notes`, `status`, `mark_term`, `unmark_term`, `forbidden` (`|`-separated in TSV), `keep_english`, `set_original_term`, `remove`.
+Batch a `.json` list or a `.tsv` whose rows match the header columns: `term`, `set_zh`, `notes`, `status`, `forbidden` (`|` in TSV), `set_original_term`, and yes/no flags `mark_term`, `unmark_term`, `keep_english`, `remove`.
 ```bash
 uv run python scripts/term_edit.py --batch <EDITS.tsv>
 ```
-Terms that become managed in the batch need no evidence; the rest share one corpus scan. Pass `--no-cal` (single or batch) to skip evidence entirely when only `--set-zh`/`--status`/`--notes` change.
-Then generate the remaining candidates and calculate their evidence in one batch:
+Fix any reported row and retry the whole batch; invalid batches save nothing.
+Only terms that stay unmanaged need evidence; use `--no-cal` for translation, status or notes alone.
 ```bash
 uv run python scripts/term_generate.py --min-frequency 2
 uv run python scripts/term_cal_batch.py
