@@ -388,3 +388,14 @@ class TestUpdateAstroSidebar:
 
         with pytest.raises(gn.SidebarPatchError):
             gn.update_astro_sidebar(config_text, SAMPLE_CHAPTERS)
+
+
+class TestGenerateIndexHeadTitle:
+    def test_homepage_title_not_duplicated(self):
+        chapters = {
+            "rules": {"title": "Rules", "order": 1, "files": {"index": {"order": 0, "pages": [1, 2]}}},
+        }
+        style = {"site": {"title": "My Game", "description": "d"}}
+        result = gn.generate_index(chapters, style)
+        frontmatter = result.split("---")[1]
+        assert "head:\n  - tag: title\n    content: My Game\n" in frontmatter

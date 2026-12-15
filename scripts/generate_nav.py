@@ -124,6 +124,11 @@ def generate_index(chapters: dict, style: dict, mode: str = "zh_only", hero_imag
         "---",
         f"title: {yaml_safe(title)}",
         f"description: {yaml_safe(description)}",
+        # Starlight renders <title> as "{page} | {site}"; the homepage title equals
+        # the site title, so override it to avoid "X | X".
+        "head:",
+        "  - tag: title",
+        f"    content: {yaml_safe(title)}",
         "template: splash",
         "hero:",
         f"  tagline: {yaml_safe(tagline)}",

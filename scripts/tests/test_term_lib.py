@@ -108,3 +108,19 @@ def test_normalized_tokens_strips_markdown_table_pipes_from_edges(monkeypatch):
     assert "bolia" in norms
     assert "naus" in norms
     assert not any(norm.startswith("|") or norm.endswith("|") for norm in norms)
+
+
+def test_count_term_matches_heading_and_bold_inflections():
+    if not tl.SPACY_AVAILABLE:
+        import pytest
+
+        pytest.skip("spaCy not available")
+    corpus = {
+        "a.md": "#### Traits\n\n- **Traits:** Works in teams.\n- **Increased damage** — +1.\nHit Points are tracked. Sailor Scouts rock.",
+    }
+    assert tl.count_term(corpus, "Traits")[0] >= 2
+    assert tl.count_term(corpus, "Increased damage")[0] == 1
+    assert tl.count_term(corpus, "Hit Points")[0] == 1
+    assert tl.count_term(corpus, "Sailor Scouts")[0] == 1
+    batch = tl.count_terms_batch(corpus, ["Traits", "Increased damage", "Hit Points"])
+    assert batch["Traits"][0] >= 2 and batch["Increased damage"][0] == 1
