@@ -8,6 +8,7 @@ is recorded, reruns only apply line-local cleanups unless --reapply is given.
 
 from __future__ import annotations
 
+import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import argparse
 import json
 import re

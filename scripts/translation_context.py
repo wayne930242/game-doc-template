@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import _console  # noqa: F401  (UTF-8 stdout on Windows)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CONTEXT_PATH = Path("data/translation-context.json")
@@ -50,7 +52,32 @@ def parse_args() -> argparse.Namespace:
 
     finalize_parser = subparsers.add_parser("finalize", help="驗證並完成翻譯脈絡。")
     _add_project_root(finalize_parser)
+
+    book_parser = subparsers.add_parser(
+        "set-book", help="合併 book_summary 欄位（可含 unresolved）。"
+    )
+    _add_json_source(book_parser)
+    _add_project_root(book_parser)
+
+    chapter_parser = subparsers.add_parser(
+        "set-chapter", help="合併單一章節的 summary/role/key_terms/depends_on/ambiguities。"
+    )
+    chapter_parser.add_argument("file", help="章節目標路徑（context 內的 key）。")
+    _add_json_source(chapter_parser)
+    _add_project_root(chapter_parser)
+
+    chapters_parser = subparsers.add_parser(
+        "set-chapters", help="一次合併多章：JSON 物件 {目標路徑: {欄位…}}。"
+    )
+    _add_json_source(chapters_parser)
+    _add_project_root(chapters_parser)
     return parser.parse_args()
+
+
+def _add_json_source(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--json", dest="json_text", help="JSON 字串。")
+    group.add_argument("--json-file", type=Path, help="JSON 檔案（utf-8）。")
 
 
 def _add_project_root(parser: argparse.ArgumentParser) -> None:
@@ -332,6 +359,97 @@ def finalize_context(root: Path) -> Path:
     return path
 
 
+CHAPTER_STRING_FIELDS = ("summary", "role")
+CHAPTER_LIST_FIELDS = ("key_terms", "depends_on", "ambiguities")
+BOOK_LIST_FIELDS = {"core_concepts", "translation_priorities"}
+
+
+def _load_payload(args: argparse.Namespace) -> Any:
+    try:
+        text = args.json_text if args.json_text is not None else args.json_file.read_text(encoding="utf-8-sig")
+        return json.loads(text)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ContextError(f"無法讀取 JSON 輸入：{exc}") from exc
+
+
+def _check_str(label: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise ContextError(f"{label} 必須是字串。")
+
+
+def _check_str_list(label: str, value: Any) -> None:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ContextError(f"{label} 必須是字串陣列。")
+
+
+def _load_editable(root: Path) -> tuple[Path, dict[str, Any]]:
+    path = root / CONTEXT_PATH
+    return path, _read_json(path)
+
+
+def _save_edited(path: Path, context: dict[str, Any]) -> None:
+    meta = context.setdefault("_meta", {})
+    meta["status"] = "draft"  # 內容已變更，需重新 finalize
+    meta["updated"] = _now()
+    _write_context(path, context)
+
+
+def _merge_book(context: dict[str, Any], payload: Any) -> None:
+    if not isinstance(payload, dict):
+        raise ContextError("set-book 的 JSON 必須是物件。")
+    allowed = set(BOOK_SUMMARY_FIELDS) | {"unresolved"}
+    unknown = sorted(set(payload) - allowed)
+    if unknown:
+        raise ContextError("未知欄位：" + ", ".join(unknown) + "（允許：" + ", ".join(sorted(allowed)) + "）")
+    summary = context.setdefault("book_summary", {})
+    for field, value in payload.items():
+        if field == "unresolved":
+            if not isinstance(value, list):
+                raise ContextError("unresolved 必須是陣列。")
+            context["unresolved"] = value
+        elif field in BOOK_LIST_FIELDS:
+            _check_str_list(f"book_summary.{field}", value)
+            summary[field] = value
+        else:
+            _check_str(f"book_summary.{field}", value)
+            summary[field] = value
+
+
+def _merge_chapter(context: dict[str, Any], target: str, payload: Any) -> None:
+    chapters = context.get("chapters")
+    if not isinstance(chapters, dict) or target not in chapters:
+        raise ContextError(f"context 內沒有此章節：{target}")
+    if not isinstance(payload, dict):
+        raise ContextError(f"{target} 的 JSON 必須是物件。")
+    allowed = set(CHAPTER_STRING_FIELDS) | set(CHAPTER_LIST_FIELDS)
+    unknown = sorted(set(payload) - allowed)
+    if unknown:
+        raise ContextError(f"{target} 有未知欄位：" + ", ".join(unknown) + "（允許：" + ", ".join(sorted(allowed)) + "）")
+    for field, value in payload.items():
+        label = f"{target}.{field}"
+        if field in CHAPTER_STRING_FIELDS:
+            _check_str(label, value)
+        else:
+            _check_str_list(label, value)
+        if field == "depends_on":
+            missing = [v for v in value if v not in chapters]
+            if missing:
+                raise ContextError(f"{label} 指向不存在的章節：" + ", ".join(missing))
+            if target in value:
+                raise ContextError(f"{label} 不可依賴自己。")
+        chapters[target][field] = value
+
+
+def _normalize_target(root: Path, raw: str) -> str:
+    path = Path(raw)
+    if path.is_absolute():
+        try:
+            path = path.resolve().relative_to(root.resolve())
+        except ValueError:
+            pass
+    return path.as_posix()
+
+
 def main() -> int:
     args = parse_args()
     root = args.project_root.resolve()
@@ -351,6 +469,20 @@ def main() -> int:
         elif args.command == "finalize":
             path = finalize_context(root)
             print(f"翻譯脈絡已就緒：{path}")
+        elif args.command in {"set-book", "set-chapter", "set-chapters"}:
+            payload = _load_payload(args)
+            path, context = _load_editable(root)
+            if args.command == "set-book":
+                _merge_book(context, payload)
+            elif args.command == "set-chapter":
+                _merge_chapter(context, _normalize_target(root, args.file), payload)
+            else:
+                if not isinstance(payload, dict):
+                    raise ContextError("set-chapters 的 JSON 必須是 {目標路徑: {欄位…}} 物件。")
+                for target, fields in payload.items():
+                    _merge_chapter(context, _normalize_target(root, target), fields)
+            _save_edited(path, context)
+            print(f"已更新翻譯脈絡（status=draft，完成後請執行 finalize）：{path}")
         return 0
     except ContextError as exc:
         print(f"錯誤：{exc}", file=sys.stderr)

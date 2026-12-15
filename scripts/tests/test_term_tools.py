@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import pytest
@@ -222,3 +223,81 @@ def test_term_read_main_fails_on_missing_terms(monkeypatch):
 
     with pytest.raises(SystemExit):
         tr.main()
+
+
+# ---------------------------------------------------------------------------
+# term_edit --batch / --no-cal
+# ---------------------------------------------------------------------------
+
+def _batch_args(path: Path, **overrides: object) -> argparse.Namespace:
+    base = {"glossary": Path("glossary.json"), "root": Path("."), "batch": path, "force": False, "no_cal": False}
+    base.update(overrides)
+    return argparse.Namespace(**base)
+
+
+def test_load_batch_reads_tsv_and_json(tmp_path):
+    tsv = tmp_path / "e.tsv"
+    tsv.write_text("term\tset_zh\tstatus\tmark_term\tforbidden\tnotes\nStress\t壓力\tapproved\t1\ta|b\t\n", encoding="utf-8")
+    assert te.load_batch(tsv) == [
+        {"term": "Stress", "set_zh": "壓力", "status": "approved", "mark_term": True, "forbidden": ["a", "b"]}
+    ]
+    js = tmp_path / "e.json"
+    js.write_text('[{"term": "Harm", "set_zh": "傷害"}]', encoding="utf-8")
+    assert te.load_batch(js) == [{"term": "Harm", "set_zh": "傷害", "forbidden": []}]
+
+
+def test_load_batch_rejects_unknown_field(tmp_path):
+    bad = tmp_path / "e.json"
+    bad.write_text('[{"term": "A", "zh": "x"}]', encoding="utf-8")
+    try:
+        te.load_batch(bad)
+    except ValueError as exc:
+        assert "unknown" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_run_batch_applies_all_edits_with_single_save_and_one_corpus_load(monkeypatch, tmp_path):
+    batch = tmp_path / "e.json"
+    batch.write_text(
+        json.dumps([
+            {"term": "Stress", "set_zh": "壓力", "status": "approved", "mark_term": True},
+            {"term": "Harm", "set_zh": "傷害", "status": "candidate"},
+            {"term": "Luck", "set_zh": "幸運", "status": "candidate"},
+        ]),
+        encoding="utf-8",
+    )
+    glossary = {"_meta": {"description": "x", "updated": ""}}
+    saves: list[dict] = []
+    loads: list[int] = []
+    cache: dict = {}
+    monkeypatch.setattr(te, "load_json", lambda _p, default: cache or default)
+    monkeypatch.setattr(te, "save_json", lambda _p, payload: cache.update(payload))
+    monkeypatch.setattr(te, "ensure_cache_dir", lambda: None)
+    monkeypatch.setattr(te, "build_corpus", lambda _r: (loads.append(1) or {"a.md": "harm harm luck"}, "fp"))
+    monkeypatch.setattr(te, "save_glossary", lambda _p, g: saves.append(dict(g)))
+
+    assert te.run_batch(_batch_args(batch), glossary) is True
+
+    assert len(saves) == 1 and len(loads) == 1
+    assert glossary["Stress"]["zh"] == "壓力" and glossary["Harm"]["status"] == "candidate"
+    assert set(cache["terms"]) == {"Harm", "Luck"}  # managed Stress needs no evidence
+
+
+def test_run_batch_no_cal_skips_corpus(monkeypatch, tmp_path):
+    batch = tmp_path / "e.json"
+    batch.write_text('[{"term": "Harm", "set_zh": "傷害"}]', encoding="utf-8")
+    glossary = {"_meta": {"description": "x", "updated": ""}}
+    monkeypatch.setattr(te, "build_corpus", lambda _r: (_ for _ in ()).throw(AssertionError("scan")))
+    monkeypatch.setattr(te, "save_glossary", lambda _p, _g: None)
+    assert te.run_batch(_batch_args(batch, no_cal=True), glossary) is True
+    assert glossary["Harm"]["zh"] == "傷害"
+
+
+def test_run_batch_is_all_or_nothing_on_invalid_status(monkeypatch, tmp_path):
+    batch = tmp_path / "e.json"
+    batch.write_text('[{"term": "A", "set_zh": "甲"}, {"term": "B", "status": "bogus"}]', encoding="utf-8")
+    saves: list = []
+    monkeypatch.setattr(te, "save_glossary", lambda _p, g: saves.append(g))
+    assert te.run_batch(_batch_args(batch, no_cal=True), {"_meta": {"updated": ""}}) is False
+    assert saves == []

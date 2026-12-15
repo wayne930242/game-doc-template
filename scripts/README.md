@@ -69,7 +69,7 @@ tesseract --list-langs
 | 腳本 | 用途 |
 | --- | --- |
 | `term_generate.py` | 掃描 Markdown 內容，產生高頻候選術語 |
-| `term_edit.py` | 互動式術語編輯（未管理詞彙會自動先執行 `--cal`） |
+| `term_edit.py` | 互動式術語編輯（未管理詞彙會自動先執行 `--cal`；`--batch <json/tsv>` 一次套用多筆；`--no-cal` 略過語料掃描） |
 | `term_read.py` | 讀取 `glossary.json`，比對文件內容做一致性檢查 |
 | `term_cal_batch.py` | 批次計算所有候選／已管理術語在語料庫中的出現次數 |
 | `validate_glossary.py` | 依 `glossary.schema.json` 驗證 `glossary.json` 格式 |
@@ -91,7 +91,8 @@ tesseract --list-langs
 | `project_status.py` | 印出術語、風格決策與進度摘要，供 pi extension 與 Claude SessionStart hook 注入 session |
 | `proofread_scan.py` | 出版前掃描 frontmatter、標題、站內連結與錨點、圖片、頁碼字樣、疑似未翻譯英文與刪節號；有 FAIL 時 exit 1 |
 | `progress_read.py` | 讀取並顯示翻譯進度 |
-| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新 |
+| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容） |
+| `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡） |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
 | `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構 |
 | `merge_translated_list_continuations.py` | 依英文原文位置比對，合併已翻譯 Markdown 中被誤判為清單項目的斷行續句 |

@@ -37,6 +37,7 @@
 }
 """
 
+import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import argparse
 import json
 import os

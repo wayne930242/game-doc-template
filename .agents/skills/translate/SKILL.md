@@ -59,7 +59,11 @@ uv run python scripts/progress_edit.py --file <TARGET_FILE> --status in_progress
 uv run python scripts/draft.py --skill translate path <TARGET_FILE>
 ```
 Gate: `draft.py --skill translate path <TARGET_FILE>` exits 0 for each draft before fan-out.
-Freeze absolute project, target and draft paths, full chapter source, book summary, chapter summary/role/dependencies/key terms, applicable glossary, style decisions and [translator style](./translator-style.md); dispatch one wave together.
+Build each brief with the assembler: it freezes the full chapter source, chapter summary/role/dependencies/key terms, the glossary subset whose English keys occur in the source, style decisions and [translator style](./translator-style.md), and omits project root and book framing.
+```bash
+uv run python scripts/translate_brief.py <TARGET_FILE> --draft <DRAFT_FILE> --out <BRIEF_FILE>
+```
+Gate: `translate_brief.py` exits 0 for each chapter; dispatch one wave together, each worker reading only its brief.
 Collect every return before changing shared state; isolate failed or ambiguous chapters, grouping shared-term questions at the wave boundary before validating affected drafts.
 
 ### 4. Validate structure

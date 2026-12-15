@@ -9,7 +9,13 @@ Progress: <ABSOLUTE_PROGRESS_PATH>
 Context skeleton: <ABSOLUTE_CONTEXT_PATH>
 
 Before editing the skeleton, read each unique source once in chapter-map order, covering every mapped chapter/page range. Do not translate or overwrite chapters.
-Populate existing JSON keys without changing the schema or inventing setting or rules:
+Write only through the script, which validates types and chapter paths, merges the given fields and leaves the rest; never edit the JSON by hand. Pass `--json-file <FILE>` instead of `--json` for long text.
+```bash
+uv run python scripts/translation_context.py set-book --json '{"subject": "...", "core_concepts": ["..."]}'
+uv run python scripts/translation_context.py set-chapter <TARGET_FILE> --json '{"summary": "...", "role": "...", "key_terms": ["..."], "depends_on": ["<TARGET_FILE>"]}'
+uv run python scripts/translation_context.py set-chapters --json-file <MAP.json>  # {"<TARGET_FILE>": {...}, ...}
+```
+Each call sets `_meta.status` back to `draft`; the coordinator runs `finalize` afterwards. Populate these fields without inventing setting or rules:
 
 book_summary.subject: subject of the book
 book_summary.structure: how parts and rules depend on one another
