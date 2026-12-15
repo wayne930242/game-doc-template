@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from json import JSONDecodeError
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ try:
     from spacy.lang.en.stop_words import STOP_WORDS as SPACY_STOP_WORDS
     from spacy.tokens import Doc
     SPACY_AVAILABLE = True
-except Exception:
+except ImportError:
     spacy = None  # type: ignore[assignment]
     English = Any  # type: ignore[assignment]
     SPACY_STOP_WORDS = set()  # type: ignore[assignment]
@@ -28,7 +29,7 @@ try:
     import inflect
     INFLECT = inflect.engine()
     INFLECT_AVAILABLE = True
-except Exception:
+except ImportError:
     INFLECT = None
     INFLECT_AVAILABLE = False
 
@@ -74,7 +75,7 @@ def get_nlp() -> English:
     try:
         _NLP = spacy.load("en_core_web_sm", disable=["ner", "parser", "textcat"])  # type: ignore[arg-type]
         return _NLP
-    except Exception:
+    except OSError:  # Optional en_core_web_sm package is not installed.
         nlp = English()
         nlp.add_pipe("lemmatizer", config={"mode": "lookup"})
         nlp.initialize()
@@ -171,19 +172,16 @@ def _match_case(source: str, target: str) -> str:
 
 def _singularize_token(token: str) -> str:
     if SPACY_AVAILABLE:
-        try:
-            doc = parse_doc(token)
-            # Hyphenated or apostrophized words split into several tokens
-            # (e.g. Shade-wolf); only the last word takes the plural.
-            words = [tok for tok in doc if not (tok.is_space or tok.is_punct)]
-            if words:
-                last = words[-1]
-                lemma = (last.lemma_ or last.text).strip()
-                if lemma:
-                    end = last.idx + len(last.text)
-                    return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
-        except Exception:
-            pass
+        doc = parse_doc(token)
+        # Hyphenated or apostrophized words split into several tokens
+        # (e.g. Shade-wolf); only the last word takes the plural.
+        words = [tok for tok in doc if not (tok.is_space or tok.is_punct)]
+        if words:
+            last = words[-1]
+            lemma = (last.lemma_ or last.text).strip()
+            if lemma:
+                end = last.idx + len(last.text)
+                return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
 
     if INFLECT_AVAILABLE and INFLECT is not None:
         singular = INFLECT.singular_noun(token)
@@ -239,50 +237,6 @@ def _strip_non_alnum_edges(text: str) -> tuple[str, int, int]:
     return text[first : last + 1], first, len(text) - last - 1
 
 
-_CANON_CACHE: dict[str, str] = {}
-
-
-def _canon_norm(word: str) -> str:
-    """Context-free plural folding on top of spaCy's POS-dependent lemma.
-
-    spaCy lemmatizes a capitalised heading word ("Traits", tagged PROPN) to
-    itself but the bare term key to "trait"; folding both sides through the
-    same singulariser keeps term keys and corpus tokens comparable.
-    """
-    cached = _CANON_CACHE.get(word)
-    if cached is not None:
-        return cached
-    out = word
-    if INFLECT_AVAILABLE and INFLECT is not None and word.isalpha():
-        try:
-            singular = INFLECT.singular_noun(word)
-        except Exception:  # noqa: BLE001
-            singular = False
-        if isinstance(singular, str) and singular:
-            out = singular.lower()
-    _CANON_CACHE[word] = out
-    return out
-
-
-_CORE_LEMMA_CACHE: dict[str, str] = {}
-
-
-def _core_lemma(core: str) -> str:
-    """Lemma of a bare word whose attached punctuation kept spaCy from lemmatizing it."""
-    cached = _CORE_LEMMA_CACHE.get(core)
-    if cached is not None:
-        return cached
-    lemma = core.lower()
-    try:
-        words = [t for t in get_nlp()(core.lower()) if not (t.is_space or t.is_punct)]
-        if len(words) == 1:
-            lemma = (words[0].lemma_ or words[0].lower_).lower()
-    except Exception:  # noqa: BLE001 - fall back to the surface form
-        pass
-    _CORE_LEMMA_CACHE[core] = lemma
-    return lemma
-
-
 def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
     key = id(doc)
     cached = _NORM_CACHE.get(key)
@@ -296,29 +250,10 @@ def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
         core, lead, trail = _strip_non_alnum_edges(text)
         if not core:
             continue
-        if lead or trail:
-            # Punctuation stuck to the word (spaCy left it as one token); match
-            # on the bare surface form rather than a lemma that was never computed.
-            norm = core.lower()
-            lower = core.lower()
-            canon = _canon_norm(_core_lemma(core))
-            start = tok.idx + lead
-            end = tok.idx + len(text) - trail
-        else:
-            norm = (tok.lemma_ or tok.lower_).lower()
-            lower = tok.lower_
-            canon = _canon_norm(_core_lemma(core))
-            start = tok.idx
-            end = tok.idx + len(text)
-        tokens.append(
-            {
-                "norm": norm,
-                "canon": canon,
-                "lower": lower,
-                "start": start,
-                "end": end,
-            }
-        )
+        # Keep the original lemma: reparsing a lowercased "Wound" yields "wind".
+        # A token with attached Markdown punctuation has no useful lemma.
+        norm = core.lower() if lead or trail else (tok.lemma_ or tok.lower_).lower()
+        tokens.append({"norm": norm, "start": tok.idx + lead, "end": tok.idx + len(text) - trail})
     _NORM_CACHE[key] = tokens
     return tokens
 
@@ -326,7 +261,7 @@ def _normalized_tokens(doc: Doc) -> list[dict[str, Any]]:
 def _term_norms(term: str) -> list[str]:
     doc = parse_doc(term)
     parts = _normalized_tokens(doc)
-    return [p["canon"] for p in parts]
+    return [p["norm"] for p in parts]
 
 
 def _token_variants_inflect(token: str) -> set[str]:
@@ -349,123 +284,93 @@ def _token_variants_inflect(token: str) -> set[str]:
     return variants
 
 
-def _term_pattern_inflect(term: str) -> re.Pattern[str]:
+def _surface_forms(term: str) -> set[str]:
     tokens = term.split()
     if not tokens:
-        return re.compile(r"$^")
+        return set()
+    tails = _token_variants_inflect(tokens[-1])
     if len(tokens) == 1:
-        variants = _token_variants_inflect(tokens[0])
-    else:
-        head = " ".join(tokens[:-1])
-        tail_variants = _token_variants_inflect(tokens[-1])
-        variants = {f"{head} {v}" for v in tail_variants}
-        variants.add(term)
-    escaped = [re.escape(v) for v in sorted(variants, key=len, reverse=True)]
-    union = "|".join(escaped)
-    return re.compile(rf"(?<![A-Za-z0-9_])(?:{union})(?![A-Za-z0-9_])", re.IGNORECASE)
+        return tails
+    head = " ".join(tokens[:-1])
+    return {f"{head} {tail}" for tail in tails} | {term}
+
+
+# Match the fallback's word boundaries independently of spaCy: an entire
+# Markdown row such as |Name|Moves| can be a single spaCy token.
+_SURFACE_START = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_]+|\S)", re.IGNORECASE)
+
+
+class _TermMatcher:
+    """Index both kinds of matches once, then merge by source span per file."""
+
+    def __init__(self, terms: Iterable[str]) -> None:
+        self.lemmas: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
+        self.surfaces: dict[str, dict[str, re.Pattern[str]]] = defaultdict(dict)
+        for term in terms:
+            if SPACY_AVAILABLE:
+                norms = _term_norms(term)
+                if not norms:
+                    continue
+                self.lemmas[norms[0]].append((term, norms))
+
+            forms = _surface_forms(term)
+            union = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+            pattern = re.compile(rf"(?:{union})(?![A-Za-z0-9_])", re.IGNORECASE)
+            for form in forms:
+                if first := _SURFACE_START.match(form):
+                    self.surfaces[first.group().lower()][term] = pattern
+
+    def find(self, content: str) -> dict[str, set[tuple[int, int]]]:
+        hits: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        if self.lemmas:
+            tokens = _normalized_tokens(parse_doc(content))
+            norms = [token["norm"] for token in tokens]
+            for i, norm in enumerate(norms):
+                for term, expected in self.lemmas.get(norm, ()):
+                    end = i + len(expected)
+                    if norms[i:end] == expected:
+                        hits[term].add((tokens[i]["start"], tokens[end - 1]["end"]))
+
+        # A lemma hit cannot rule out other occurrences with different lemmas
+        # in the same file (for example, a capitalized heading and body text).
+        if not self.surfaces:
+            return hits
+        for first in _SURFACE_START.finditer(content):
+            candidates = self.surfaces.get(first.group().lower())
+            if not candidates:
+                continue
+            for term, pattern in candidates.items():
+                match = pattern.match(content, first.start())
+                if not match:
+                    continue
+                # Prefer the complete spelling over a punctuation-trimmed
+                # lemma span at this position (e.g. "+1" versus "1").
+                start, end = match.span()
+                if not content[start].isalnum() or not content[end - 1].isalnum():
+                    _, lead, trail = _strip_non_alnum_edges(match.group())
+                    hits[term].discard((start + lead, end - trail))
+                hits[term].add((start, end))
+        return hits
 
 
 def find_term_spans(content: str, term: str) -> list[tuple[int, int]]:
-    if not SPACY_AVAILABLE:
-        pattern = _term_pattern_inflect(term)
-        return [(m.start(), m.end()) for m in pattern.finditer(content)]
-
-    term_norms = _term_norms(term)
-    if not term_norms:
-        return []
-
-    doc = parse_doc(content)
-    norm_tokens = _normalized_tokens(doc)
-    tlen = len(term_norms)
-    spans: list[tuple[int, int]] = []
-    if len(norm_tokens) < tlen:
-        return spans
-
-    for i in range(0, len(norm_tokens) - tlen + 1):
-        window = norm_tokens[i : i + tlen]
-        if [w["canon"] for w in window] == term_norms:
-            spans.append((window[0]["start"], window[-1]["end"]))
-    if not spans:
-        # Lemmas depend on context ("resting die" alone -> rest die; in prose -> resting die),
-        # so fall back to the surface-form plural/singular regex when spaCy finds nothing.
-        pattern = _term_pattern_inflect(term)
-        spans = [(m.start(), m.end()) for m in pattern.finditer(content)]
-    return spans
+    return sorted(_TermMatcher([term]).find(content).get(term, ()))
 
 
 def count_term(corpus: dict[str, str], term: str) -> tuple[int, dict[str, int]]:
-    per_file: dict[str, int] = {}
-    total = 0
-    for rel, content in corpus.items():
-        count = len(find_term_spans(content, term))
-        if count > 0:
-            per_file[rel] = count
-            total += count
-    return total, per_file
+    return count_terms_batch(corpus, [term])[term]
 
 
 def count_terms_batch(
     corpus: dict[str, str], terms: list[str]
 ) -> dict[str, tuple[int, dict[str, int]]]:
-    """Count many terms in a single pass per file using a first-token index."""
-    # Pre-compute normalised token sequences for each term.
-    term_norms_map: dict[str, list[str]] = {}
-    first_idx: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
-    for term in terms:
-        norms = _term_norms(term)
-        if norms:
-            term_norms_map[term] = norms
-            first_idx[norms[0]].append((term, norms))
-
-    results: dict[str, tuple[int, dict[str, int]]] = {t: (0, {}) for t in terms}
-
+    """Count each distinct query once, regardless of how many entries use it."""
+    files: dict[str, dict[str, int]] = {term: {} for term in terms}
+    matcher = _TermMatcher(files)
     for rel, content in corpus.items():
-        if not SPACY_AVAILABLE:
-            # Fall back to per-term regex when spacy is absent.
-            for term in terms:
-                count = len(find_term_spans(content, term))
-                if count > 0:
-                    total, pf = results[term]
-                    pf[rel] = count
-                    results[term] = (total + count, pf)
-            continue
-
-        doc = parse_doc(content)
-        norm_tokens = _normalized_tokens(doc)
-        norms_list = [t["canon"] for t in norm_tokens]
-        ntlen = len(norms_list)
-
-        file_counts: Counter[str] = Counter()
-        for i, norm in enumerate(norms_list):
-            candidates = first_idx.get(norm)
-            if not candidates:
-                continue
-            for term, tnorms in candidates:
-                tlen = len(tnorms)
-                if i + tlen > ntlen:
-                    continue
-                if norms_list[i : i + tlen] == tnorms:
-                    file_counts[term] += 1
-
-        for term, count in file_counts.items():
-            total, pf = results[term]
-            pf[rel] = count
-            results[term] = (total + count, pf)
-
-    if SPACY_AVAILABLE:
-        # Context-dependent lemmas can hide a term entirely; retry misses by surface form.
-        for term in terms:
-            if results[term][0]:
-                continue
-            pattern = _term_pattern_inflect(term)
-            for rel, content in corpus.items():
-                count = len(pattern.findall(content))
-                if count > 0:
-                    total, pf = results[term]
-                    pf[rel] = count
-                    results[term] = (total + count, pf)
-
-    return results
+        for term, spans in matcher.find(content).items():
+            files[term][rel] = len(spans)
+    return {term: (sum(counts.values()), counts) for term, counts in files.items()}
 
 
 def sample_contexts(corpus: dict[str, str], term: str, limit: int = 5) -> list[str]:

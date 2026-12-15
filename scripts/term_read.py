@@ -95,7 +95,8 @@ def main() -> None:
             all_search_terms.append(forbidden)
             forbidden_map[forbidden] = term
 
-    batch_results = count_terms_batch(corpus, all_search_terms)
+    # A key, original_term and forbidden variants can name the same query.
+    batch_results = count_terms_batch(corpus, list(dict.fromkeys(all_search_terms)))
 
     for term, _entry in managed_terms:
         total, files = batch_results.get(term, (0, {}))

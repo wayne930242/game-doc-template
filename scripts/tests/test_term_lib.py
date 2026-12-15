@@ -1,3 +1,5 @@
+"""Check terminology matching and counting with uv run pytest scripts/tests/test_term_lib.py."""
+
 from __future__ import annotations
 
 import pytest
@@ -151,3 +153,64 @@ def test_count_terms_batch_falls_back_to_surface_form_when_lemma_misses(monkeypa
 
     assert results["resting die"] == (1, {"docs/a.md": 1})
     assert results["absent term"] == (0, {})
+
+
+def test_wound_matches_noun_forms_but_not_wind() -> None:
+    corpus = {"weather.md": "The Wind blows.", "injury.md": "Mark two wounds."}
+    expected = (1, {"injury.md": 1})
+    assert tl.count_term(corpus, "Wound") == expected
+    assert tl.count_terms_batch(corpus, ["Wound"])["Wound"] == expected
+
+
+@pytest.mark.parametrize("term", ["+1", "6+", "AC (Base)"])
+def test_punctuation_trimmed_lemma_does_not_duplicate_surface_hit(term: str) -> None:
+    assert tl.find_term_spans(term, term) == [(0, len(term))]
+
+
+def test_batch_counts_each_query_once_even_with_duplicate_keys() -> None:
+    corpus = {"a.md": "Roll one die.", "b.md": "Roll two dice."}
+    assert tl.count_terms_batch(corpus, ["die", "die"]) == {"die": (2, {"a.md": 1, "b.md": 1})}
+
+
+def test_batch_counts_heading_bold_and_prose_in_each_file() -> None:
+    corpus = {"a.md": "#### Traits", "b.md": "Pick a trait.", "c.md": "**Traits:** Pick a trait."}
+    expected = (4, {"a.md": 1, "b.md": 1, "c.md": 2})
+    assert tl.count_term(corpus, "trait") == expected
+    assert tl.count_terms_batch(corpus, ["trait"])["trait"] == expected
+
+
+@pytest.mark.skipif(not tl.SPACY_AVAILABLE, reason="spaCy is not installed")
+def test_batch_includes_surface_only_files_alongside_lemma_hits() -> None:
+    # The tokenizer can leave a compact Markdown row in one token.
+    corpus = {"a.md": "|Name|Moves|", "b.md": "Keep moving."}
+    expected = (2, {"a.md": 1, "b.md": 1})
+    assert tl.count_term(corpus, "move") == expected
+    assert tl.count_terms_batch(corpus, ["move", "Name"])["move"] == expected
+
+
+@pytest.mark.skipif(not tl.SPACY_AVAILABLE, reason="spaCy is not installed")
+def test_mixed_surface_and_lemma_hits_have_unique_ordered_offsets() -> None:
+    content = "|Name|Moves|\nKeep moving. Make a move.\n|Name|Moves|"
+    spans = tl.find_term_spans(content, "move")
+    assert [content[start:end] for start, end in spans] == ["Moves", "moving", "move", "Moves"]
+    corpus = {"a.md": content}
+    assert tl.count_terms_batch(corpus, ["move", "Name"])["move"] == (4, {"a.md": 4})
+
+
+def test_batch_without_spacy_uses_only_surface_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tl, "SPACY_AVAILABLE", False)
+    corpus = {"a.md": "Roll the resting die. Two resting dice remain."}
+    assert tl.count_terms_batch(corpus, ["resting die", "die", "die"]) == {
+        "resting die": (2, {"a.md": 2}),
+        "die": (2, {"a.md": 2}),
+    }
+
+
+def test_unexpected_lemma_errors_are_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_text: str) -> None:
+        raise RuntimeError("broken lemmatizer")
+
+    monkeypatch.setattr(tl, "SPACY_AVAILABLE", True)
+    monkeypatch.setattr(tl, "parse_doc", fail)
+    with pytest.raises(RuntimeError, match="broken lemmatizer"):
+        tl.canonical_term_key("Moves")
