@@ -18,6 +18,12 @@ Create the repository at the chosen visibility, clear all sample data, then conf
 ### 1. Confirm inputs
 Require installed, authenticated `gh`, configured Git and an existing source PDF. On failure, report the exact remediation.
 
+Before asking anything else, probe symlink permission, because `CLAUDE.md`, `.claude/skills` and `.claude/rules` are symlinks and Windows creates them only in Developer Mode or as administrator:
+```bash
+uv run python -c "import os, tempfile; d = tempfile.TemporaryDirectory(); os.symlink('target', os.path.join(d.name, 'link')); print('symlink OK')"
+```
+If the probe fails, stop and ask with the question tool:「目前無法建立符號連結，Windows 開發者模式可能未開啟。請到『設定』的開發人員選項開啟『開發人員模式』，完成後要重新檢查嗎？」 Offer「已開啟，重新檢查」 and「先停止」. Leave the system setting to the user. Rerun the probe after each「已開啟」 answer, and create nothing until it prints `symlink OK`.
+
 | Header | Question |
 | --- | --- |
 | 專案路徑 | 請問新專案要建立在哪個路徑？ |
@@ -34,7 +40,7 @@ GAME_TITLE_EN="<derived_from_pdf_filename>"; GAME_TITLE_ZH="<user_input>"
 REPO_VISIBILITY="<private_or_public>"; DEPLOY_TARGET="<github-pages_or_vercel_or_blog>"
 REPO_URL="https://github.com/<username>/<project_name>"
 ```
-Gate: `gh auth status` exits 0; `git config user.name` is nonempty.
+Gate: the symlink probe prints `symlink OK`; `gh auth status` exits 0; `git config user.name` is nonempty.
 
 ### 2. Create the repository
 Prefer the clone script. Stop on permissions errors or an unavailable name without an approved fallback:
@@ -53,7 +59,9 @@ git add .
 git commit -m "Initial commit from game-doc-template"
 git push -u origin main
 ```
-Gate: `gh repo view` exits 0 in the new checkout; `git remote -v` shows origin.
+If a clone wrote the links as plain files, run `git config core.symlinks true && git restore CLAUDE.md .claude/skills .claude/rules` in the new checkout.
+
+Gate: `gh repo view` exits 0 in the new checkout; `git remote -v` shows origin; `test -L CLAUDE.md && test -L .claude/skills && test -L .claude/rules` exits 0.
 
 ### 3. Clean and configure the new checkout
 Immediately after cloning, in the **new project directory**, run mandatory cleanup before copying the PDF:
