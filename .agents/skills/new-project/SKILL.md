@@ -76,7 +76,10 @@ GitHub Pages: follow the README Pages workflow and `gh api ... pages` enablement
 ```bash
 uv run python scripts/style_decisions.py set-deployment --target github-pages --base-path "/<project_name>"
 ```
-Vercel: leave `deployment` unset for root-relative links; keep `middleware.ts`, `api/site-auth.ts` and `vercel.json` for optional password protection.
+Vercel: record the root target, because cleanup keeps any deployment copied from the source checkout. Keep `middleware.ts`, `api/site-auth.ts` and `vercel.json` for optional password protection.
+```bash
+uv run python scripts/style_decisions.py set-deployment --target root
+```
 Host-site export:
 ```bash
 uv run python scripts/style_decisions.py set-deployment --target blog --base-path "/books/<project_name>"

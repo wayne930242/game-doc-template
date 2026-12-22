@@ -21,7 +21,7 @@ paths:
 
 ## Links, images, components
 
-- Internal links are absolute from the docs root (`/rules/combat/`), prefixed with `style-decisions.json.deployment.base_path` when one is set.
+- Internal links are absolute from the docs root (`/rules/combat/`), prefixed with `style-decisions.json.deployment.base_path` only when `deployment.target` is `blog` or `github-pages`.
 - Images live in `docs/src/assets/`, are referenced by relative path (`../../assets/image-name.jpg`), and need descriptive alt text.
 - Asides use `:::note[標題]`, `:::tip`, `:::caution`, `:::danger`. Game examples always render as asides.
 - Import card components from `@astrojs/starlight/components`.
