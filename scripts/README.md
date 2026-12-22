@@ -95,6 +95,7 @@ tesseract --list-langs
 | `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡） |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
 | `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構 |
+| `heading_levels.py` | 全書譯完後整理標題層級（`normalize`），以隱藏註解保留原書標題；`restore --out <dir>` 輸出還原後的副本供逐行比對，`check` 列出尚未整理的頁面 |
 | `merge_translated_list_continuations.py` | 依英文原文位置比對，合併已翻譯 Markdown 中被誤判為清單項目的斷行續句 |
 | `merge_translated_paragraph_continuations.py` | 依英文原文位置與結構錨點比對，合併已翻譯 Markdown 中被誤斷為兩個段落的斷行續句 |
 | `convert_translated_symbol_glyphs.py` | 依英文原文分類決策與結構錨點比對，轉換已翻譯 Markdown 中殘留的裝飾符號字型字元 |

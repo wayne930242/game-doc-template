@@ -98,6 +98,10 @@ uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden
 ```
 Gate: both commands exit 0; run `terminology` in check mode, fixing deterministic violations and asking only for real translation decisions.
 Report partial scope only; once every entry is completed, run `check-completeness` once and require a pass before the website handoff.
+Then fit the source heading levels to the site rules; hidden comments keep the source headings for later comparison.
+```bash
+uv run python scripts/heading_levels.py normalize
+```
 ```bash
 uv run python scripts/translation_completion.py --json
 ```
