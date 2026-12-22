@@ -66,6 +66,10 @@ FUNCTION_POS = {
     "SPACE",
 }
 
+# Singular in English although the lookup table and inflect treat them as Latin plurals.
+SINGULAR_LATIN = {"agenda", "opera", "stamina"}
+APOSTROPHES = str.maketrans("\u2018\u2019", "''")
+
 _NLP: English | None = None
 _DOC_CACHE: dict[str, Doc] = {}
 _NORM_CACHE: dict[int, list[dict[str, Any]]] = {}
@@ -175,6 +179,16 @@ def _match_case(source: str, target: str) -> str:
     return target
 
 
+def _is_plural_of(word: str, singular: str) -> bool:
+    """Tell a plural from an unrelated lemma: the lookup table maps crew to crow and shot to shoot."""
+    word, singular = word.lower(), singular.lower()
+    if word in SINGULAR_LATIN:
+        return False
+    if word.endswith("s") and word.startswith(singular):
+        return True
+    return bool(INFLECT_AVAILABLE and INFLECT is not None and INFLECT.plural_noun(singular) == word)
+
+
 def _singularize_token(token: str) -> str:
     if SPACY_AVAILABLE:
         doc = parse_doc(token)
@@ -184,9 +198,10 @@ def _singularize_token(token: str) -> str:
         if words:
             last = words[-1]
             lemma = (last.lemma_ or last.text).strip()
-            if lemma:
-                end = last.idx + len(last.text)
-                return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
+            if not lemma or not _is_plural_of(last.text, lemma):
+                return token
+            end = last.idx + len(last.text)
+            return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
 
     if INFLECT_AVAILABLE and INFLECT is not None:
         singular = INFLECT.singular_noun(token)
@@ -205,6 +220,20 @@ def canonical_term_key(term: str) -> str:
     parts = cleaned.split(" ")
     parts[-1] = _singularize_token(parts[-1])
     return " ".join(parts)
+
+
+def fold_apostrophes(text: str) -> str:
+    """Spell curly apostrophes straight; the length stays the same, so spans still fit the text."""
+    return text.translate(APOSTROPHES)
+
+
+def glossary_key(glossary: dict[str, Any], term: str) -> str:
+    """Return the key for a term, reusing an entry that differs only in its apostrophes."""
+    key = canonical_term_key(term)
+    if key in glossary:
+        return key
+    folded = fold_apostrophes(key)
+    return next((name for name in glossary if fold_apostrophes(name) == folded), key)
 
 
 def _doc_key(text: str) -> str:
@@ -327,16 +356,17 @@ class _TermMatcher:
         self.surfaces: dict[str, dict[str, re.Pattern[str]]] = defaultdict(dict)
         self.cjk: dict[str, re.Pattern[str]] = {}
         for term in terms:
+            spelling = fold_apostrophes(term)
             if _contains_cjk(term):
-                self.cjk[term] = _cjk_pattern(term)
+                self.cjk[term] = _cjk_pattern(spelling)
                 continue
             if SPACY_AVAILABLE:
-                norms = _term_norms(term)
+                norms = _term_norms(spelling)
                 if not norms:
                     continue
                 self.lemmas[norms[0]].append((term, norms))
 
-            forms = _surface_forms(term)
+            forms = _surface_forms(spelling)
             union = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
             pattern = re.compile(rf"(?:{union})(?![A-Za-z0-9_])", re.IGNORECASE)
             for form in forms:
@@ -344,6 +374,7 @@ class _TermMatcher:
                     self.surfaces[first.group().lower()][term] = pattern
 
     def find(self, content: str) -> dict[str, set[tuple[int, int]]]:
+        content = fold_apostrophes(content)
         hits: dict[str, set[tuple[int, int]]] = defaultdict(set)
         for term, pattern in self.cjk.items():
             spans = {match.span() for match in pattern.finditer(content)}
