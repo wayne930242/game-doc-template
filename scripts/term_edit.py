@@ -19,8 +19,8 @@ from _term_lib import (
     DEFAULT_GLOSSARY_SCHEMA,
     PROJECT_ROOT,
     build_corpus,
-    canonical_term_key,
     ensure_cache_dir,
+    glossary_key,
     is_managed_term,
     load_glossary,
     load_json,
@@ -85,7 +85,7 @@ def _evidence(corpus: dict[str, str], term: str) -> dict[str, Any]:
 def run_calculation(args: argparse.Namespace, glossary: dict[str, Any]) -> None:
     require_term(args)
     input_term = args.term
-    term = canonical_term_key(input_term)
+    term = glossary_key(glossary, input_term)
     entry = glossary.get(term) or glossary.get(input_term)
     ensure_cache_dir()
 
@@ -133,7 +133,7 @@ def has_fresh_cal(term: str, root: Path) -> bool:
 def mutate_term(args: argparse.Namespace, glossary: dict[str, Any]) -> bool:
     require_term(args)
     input_term = args.term
-    term = canonical_term_key(input_term)
+    term = glossary_key(glossary, input_term)
     if input_term != term:
         print(f"ℹ️ Canonicalized term key: {input_term} -> {term}")
 
@@ -311,7 +311,7 @@ def load_batch(path: Path) -> list[dict[str, Any]]:
 
 def apply_edit(glossary: dict[str, Any], edit: dict[str, Any]) -> tuple[str, bool]:
     """Apply one batch edit in memory. Returns (canonical term, removed)."""
-    term = canonical_term_key(edit["term"])
+    term = glossary_key(glossary, edit["term"])
     entry = glossary.get(term)
     if entry is None and edit["term"] != term and edit["term"] in glossary:
         entry = glossary.pop(edit["term"])
@@ -348,7 +348,7 @@ def run_batch(args: argparse.Namespace, glossary: dict[str, Any]) -> bool:
     except (OSError, ValueError) as exc:
         print(f"❌ Cannot read batch file: {exc}")
         return False
-    terms = {canonical_term_key(edit["term"]) for edit in edits}
+    terms = {glossary_key(glossary, edit["term"]) for edit in edits}
     unmanaged_before = {term for term in terms if not is_managed_term(term, glossary.get(term))}
     touched: list[str] = []
     for edit in edits:

@@ -138,11 +138,22 @@ def _ordered_chapters(progress: dict[str, Any]) -> list[dict[str, Any]]:
     return ordered
 
 
+def _without_labels(node: Any) -> Any:
+    """Drop titles and descriptions: translating them does not change what the context describes."""
+    if isinstance(node, dict):
+        return {
+            key: _without_labels(value)
+            for key, value in node.items()
+            if not (key in {"title", "description"} and isinstance(value, str))
+        }
+    return node
+
+
 def _chapter_mapping_payload(
-    chapters_config: dict[str, Any], ordered: list[dict[str, Any]]
+    chapters_config: dict[str, Any], ordered: list[dict[str, Any]], *, legacy: bool = False
 ) -> dict[str, Any]:
     return {
-        "chapters_json": chapters_config,
+        "chapters_json": chapters_config if legacy else _without_labels(chapters_config),
         "progress_order": [
             {
                 "id": chapter.get("id", ""),
@@ -155,7 +166,9 @@ def _chapter_mapping_payload(
     }
 
 
-def _source_fingerprint(root: Path, ordered: list[dict[str, Any]]) -> str:
+def _source_fingerprint(
+    root: Path, ordered: list[dict[str, Any]], *, legacy: bool = False
+) -> str:
     corpus: list[dict[str, str]] = []
     for chapter in ordered:
         source = chapter.get("source", "")
@@ -166,11 +179,15 @@ def _source_fingerprint(root: Path, ordered: list[dict[str, Any]]) -> str:
             source_path = root / source_path
         if not source_path.is_file():
             raise ContextError(f"找不到章節來源：{source_path}")
+        content = source_path.read_bytes()
+        if not legacy:
+            # Git may check the same source out with CRLF on Windows and LF elsewhere.
+            content = content.replace(b"\r\n", b"\n")
         corpus.append(
             {
                 "source": source,
                 "source_pages": str(chapter.get("source_pages", "")),
-                "content_fingerprint": _sha256(source_path.read_bytes()),
+                "content_fingerprint": _sha256(content),
             }
         )
     return _sha256(_canonical_json(corpus))
@@ -188,6 +205,24 @@ def current_fingerprints(root: Path) -> dict[str, str]:
         "glossary_fingerprint": _json_fingerprint(root / GLOSSARY_PATH),
         "style_fingerprint": _json_fingerprint(root / STYLE_PATH),
     }
+
+
+def changed_sources(root: Path, meta: dict[str, Any]) -> list[str]:
+    """Name the recorded source fingerprints that no longer match the project.
+
+    Contexts recorded before labels and line endings were ignored still match their old form,
+    so updating the scripts does not ask for a rebuild that would clear every summary.
+    """
+    ordered = _ordered_chapters(_read_json(root / PROGRESS_PATH))
+    chapters_config = _read_json(root / CHAPTERS_PATH)
+    current = current_fingerprints(root)
+    legacy = {
+        "source_fingerprint": _source_fingerprint(root, ordered, legacy=True),
+        "chapters_fingerprint": _sha256(
+            _canonical_json(_chapter_mapping_payload(chapters_config, ordered, legacy=True))
+        ),
+    }
+    return [name for name in legacy if meta.get(name) not in (current[name], legacy[name])]
 
 
 def _now() -> str:
@@ -263,11 +298,7 @@ def context_status(root: Path) -> dict[str, Any]:
         return {"status": "full_refresh_required", "reasons": ["context_metadata"]}
 
     current = current_fingerprints(root)
-    full_reasons = [
-        name
-        for name in ("source_fingerprint", "chapters_fingerprint")
-        if meta.get(name) != current[name]
-    ]
+    full_reasons = changed_sources(root, meta)
     if full_reasons:
         return {"status": "full_refresh_required", "reasons": full_reasons}
 
@@ -335,11 +366,7 @@ def finalize_context(root: Path) -> Path:
         raise ContextError("translation-context.json 缺少 _meta。")
 
     current = current_fingerprints(root)
-    changed_source_fields = [
-        name
-        for name in ("source_fingerprint", "chapters_fingerprint")
-        if meta.get(name) != current[name]
-    ]
+    changed_source_fields = changed_sources(root, meta)
     if changed_source_fields:
         raise ContextError(
             "來源或章節結構已變更，請先執行 init --force：" + ", ".join(changed_source_fields)

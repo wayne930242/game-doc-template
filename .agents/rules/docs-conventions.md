@@ -18,6 +18,7 @@ paths:
 - The sidebar order comes from the `_meta.yml` files that `split_chapters.py` writes (starlight-auto-sidebar). Add `sidebar.order` only to override that order.
 - The frontmatter `title` is the page title, so no body heading (H1 or any other level) repeats it.
 - Use H2 for sections and H3 for subsections, and never skip a level (no H2 → H4).
+- `<!-- src-heading: … -->` on a heading line, or in place of a removed heading, records the source heading. Keep these comments and the line count. After adding or changing headings in a translated `.md` page run `uv run python scripts/heading_levels.py normalize <page>`; `restore --out <dir>` writes copies with the source headings for a line-by-line comparison.
 
 ## Links, images, components
 

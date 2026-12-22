@@ -27,6 +27,32 @@ def test_canonical_term_key_keeps_every_part_of_hyphenated_words(term, expected)
     assert tl.canonical_term_key(term) == expected
 
 
+@pytest.mark.skipif(not tl.SPACY_AVAILABLE, reason="spaCy is not installed")
+@pytest.mark.parametrize("term", ["flesh wound", "crew", "one-shot", "burning", "agenda", "opera", "stamina", "brass"])
+def test_canonical_term_key_keeps_words_that_are_not_plural(term):
+    assert tl.canonical_term_key(term) == term
+
+
+@pytest.mark.skipif(not (tl.SPACY_AVAILABLE and tl.INFLECT_AVAILABLE), reason="spaCy or inflect is not installed")
+@pytest.mark.parametrize(
+    ("term", "expected"),
+    [("basic moves", "basic move"), ("wolves", "wolf"), ("cities", "city"), ("desperados", "desperado"), ("children", "child")],
+)
+def test_canonical_term_key_still_singularizes_plurals(term, expected):
+    assert tl.canonical_term_key(term) == expected
+
+
+@pytest.mark.parametrize(("key", "text"), [("Founder's Key", "The Founder\u2019s Key."), ("Founder\u2019s Key", "The Founder's Key.")])
+def test_term_matching_ignores_the_apostrophe_style(key, text):
+    assert tl.find_term_spans(text, key) == [(4, 17)]
+
+
+def test_glossary_key_reuses_an_entry_with_the_other_apostrophe():
+    glossary = {"_meta": {}, "Founder\u2019s Key": {"zh": "創始者之鑰"}}
+    assert tl.glossary_key(glossary, "Founder's Key") == "Founder\u2019s Key"
+    assert tl.glossary_key({"_meta": {}}, "Founder's Key") == "Founder's Key"
+
+
 def test_canonical_term_key_returns_empty_for_blank():
     assert tl.canonical_term_key("   ") == ""
 
