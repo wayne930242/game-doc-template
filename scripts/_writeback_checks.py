@@ -14,6 +14,7 @@ from pathlib import Path
 
 FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+ESCAPED_RE = re.compile(r"\\[\\*]")
 BOLD_MARKER_RE = re.compile(r"(?<!\*)\*\*(?!\*)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+\S", re.MULTILINE)
 MAX_WARNINGS = 8
@@ -50,7 +51,7 @@ def structure_warnings(content: str) -> list[str]:
     """Return one line per unbalanced bold marker set or skipped heading level."""
     warnings = []
     fence_free = FENCED_CODE_RE.sub("", content)
-    bold_count = len(BOLD_MARKER_RE.findall(INLINE_CODE_RE.sub("", fence_free)))
+    bold_count = len(BOLD_MARKER_RE.findall(ESCAPED_RE.sub("", INLINE_CODE_RE.sub("", fence_free))))
     if bold_count % 2:
         warnings.append(f"不平衡的 **粗體** 標記（程式碼外共 {bold_count} 個 **，應為偶數）")
     previous = None

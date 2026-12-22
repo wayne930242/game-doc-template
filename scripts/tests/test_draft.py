@@ -150,6 +150,12 @@ def test_clean_writeback_prints_no_warning(monkeypatch, tmp_path, capsys):
     assert "⚠️" not in capsys.readouterr().err
 
 
+def test_writeback_ignores_footnote_asterisks_inside_bold(monkeypatch, tmp_path, capsys):
+    _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n## 一\n\n**能力\\***：說明。\n")
+
+    assert "⚠️" not in capsys.readouterr().err
+
+
 def test_super_translate_skill_is_retired():
     assert dr.VALID_SKILLS == ("translate",)
 
