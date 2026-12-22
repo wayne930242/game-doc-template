@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -181,7 +182,8 @@ def test_run_cmd_reports_missing_executable_instead_of_raising(tmp_path: Path) -
     result = completion.run_cmd([str(tmp_path / "missing-command")], tmp_path)
 
     assert result["returncode"] == -1
-    assert "No such file" in result["stderr"]
+    # Windows localizes the message, so match the error code (ENOENT / ERROR_FILE_NOT_FOUND).
+    assert re.search(r"\[(?:Errno|WinError) 2\]", result["stderr"])
 
 
 def test_completion_rejects_missing_deployable_artifacts(tmp_path: Path) -> None:

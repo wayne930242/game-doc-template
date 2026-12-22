@@ -61,7 +61,7 @@ def style_lines(style: dict | None) -> list[str]:
 def progress_lines(style: dict | None) -> list[str]:
     mode = ((style or {}).get("translation_mode") or {}).get("mode", "full")
     path = PROGRESS_PATHS.get(mode, PROGRESS_PATHS["full"])
-    rel = path.relative_to(PROJECT_ROOT)
+    rel = path.relative_to(PROJECT_ROOT).as_posix()
     progress = _load(path)
     if progress is None:
         return [f"{rel}: missing (init-doc creates it)"]

@@ -153,7 +153,7 @@ def urls_outside_base(dist: Path, base_path: str) -> list[str]:
         for url in pattern.findall(text):
             if url.startswith("//") or url.startswith(prefix) or url == base_path:
                 continue
-            offenders.append(f"{path.relative_to(dist)}: {url}")
+            offenders.append(f"{path.relative_to(dist).as_posix()}: {url}")
     return offenders
 
 

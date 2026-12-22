@@ -81,7 +81,7 @@ def source_translation_warnings(repo: Path) -> list[str]:
             continue
         match = indicator.search(path.read_text(encoding="utf-8", errors="replace"))
         if match:
-            matches.append(f"{path.relative_to(repo)}: {match.group(0)[:60]}")
+            matches.append(f"{path.relative_to(repo).as_posix()}: {match.group(0)[:60]}")
     return matches[:10] + ([f"and {len(matches) - 10} more files"] if len(matches) > 10 else [])
 
 
@@ -90,10 +90,10 @@ def site_images(repo: Path, index_path: Path, index_text: str) -> dict[str, str]
     found = {}
     hero = re.search(r"^\s+file:\s*['\"]?([^'\"\s]+)", index_text, re.MULTILINE)
     if hero and (index_path.parent / hero.group(1)).resolve().is_file():
-        found["hero"] = str((index_path.parent / hero.group(1)).resolve().relative_to(repo))
+        found["hero"] = (index_path.parent / hero.group(1)).resolve().relative_to(repo).as_posix()
     og = sorted((repo / "docs/public").glob("og-image.*")) if (repo / "docs/public").is_dir() else []
     if og:
-        found["og"] = str(og[0].relative_to(repo))
+        found["og"] = og[0].relative_to(repo).as_posix()
     return found
 
 

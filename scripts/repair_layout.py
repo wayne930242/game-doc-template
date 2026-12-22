@@ -377,7 +377,7 @@ def remove_edge_slivers(docs: Path, manifest: list[dict]) -> list[str]:
             filename = Path(match.group(1)).name
             if filename not in slivers:
                 return match.group(0)
-            removed.append(f"{path.relative_to(docs)}: {filename}")
+            removed.append(f"{path.relative_to(docs).as_posix()}: {filename}")
             return "\0"
         marked = IMAGE_RE.sub(drop, original)
         if marked != original:
@@ -391,13 +391,13 @@ def remove_classified_art(docs: Path, manifest: list[dict], chapter_classes: dic
     removed: dict[str, list[str]] = {}
     for path in sorted(docs.rglob("*.md")):
         original = path.read_text(encoding="utf-8")
-        local_classes = chapter_classes.get(str(path.relative_to(docs)), {}) if chapter_classes else {}
+        local_classes = chapter_classes.get(path.relative_to(docs).as_posix(), {}) if chapter_classes else {}
         def drop(match: re.Match[str]) -> str:
             filename = Path(match.group(1)).name
             kind = classes.get(filename) or local_classes.get(filename)
             if kind is None:
                 return match.group(0)
-            removed.setdefault(kind, []).append(f"{path.relative_to(docs)}: {filename}")
+            removed.setdefault(kind, []).append(f"{path.relative_to(docs).as_posix()}: {filename}")
             return "\0"
         marked = IMAGE_RE.sub(drop, original)
         if marked != original:
@@ -646,15 +646,15 @@ def layout_issues(project_root: Path, source_baseline: Path | None = None) -> li
         text = path.read_text(encoding="utf-8")
         title = front_title(text)
         body = split_frontmatter(text)[1]
-        name = str(path.relative_to(project_root))
+        name = path.relative_to(project_root).as_posix()
         if "" in body:
             issues.append(f"{name}: PDF bullet marker remains in rendered prose")
         for line_number, line in enumerate(body.splitlines(), 1):
             if re.match(r"^#\s+", line):
                 issues.append(f"{name}:{line_number}: body H1 remains")
-        entry = leaves_by_path.get(str(path.relative_to(docs)))
+        entry = leaves_by_path.get(path.relative_to(docs).as_posix())
         if entry and pdf.is_file():
-            source_rel = source_for_target.get(str(path.relative_to(docs)), str(path.relative_to(docs)))
+            source_rel = source_for_target.get(path.relative_to(docs).as_posix(), path.relative_to(docs).as_posix())
             catalog = staged_missing_headings(source_baseline, source_rel.removesuffix(".md"),
                                               corroborated_headings(pdf, pages, tuple(entry["pages"])))
             _, pending_headings = recover_pdf_headings(body, catalog)
@@ -680,11 +680,11 @@ def layout_issues(project_root: Path, source_baseline: Path | None = None) -> li
                 issues.append(f"{name}: printed furniture or TOC: {p[:60]}")
         for match in IMAGE_RE.finditer(body):
             filename = Path(match.group(1)).name
-            if filename in known_images and (filename not in keep or filename in chapter_classes.get(str(path.relative_to(docs)), {})):
+            if filename in known_images and (filename not in keep or filename in chapter_classes.get(path.relative_to(docs).as_posix(), {})):
                 issues.append(f"{name}: layout image {filename}")
         for start, _ in find_empty_tables(text):
             issues.append(f"{name}:{start + 1}: empty table")
-        source_rel = source_for_target_plan.get(str(path.relative_to(docs)))
+        source_rel = source_for_target_plan.get(path.relative_to(docs).as_posix())
         if source_rel and source_rel in plan.get("spreads", {}):
             probe = body.splitlines()
             if _format_translated_spread(probe, plan["chapters"][source_rel], plan["spreads"][source_rel]):
@@ -692,7 +692,7 @@ def layout_issues(project_root: Path, source_baseline: Path | None = None) -> li
     for path in sorted(docs.rglob("_meta.yml")):
         match = re.search(r"(?m)^label:\s*(.+)$", path.read_text(encoding="utf-8"))
         if match and not re.search(r"[\u3400-\u9fff]", match.group(1)):
-            issues.append(f"{path.relative_to(project_root)}: untranslated sidebar label")
+            issues.append(f"{path.relative_to(project_root).as_posix()}: untranslated sidebar label")
     return issues
 
 
