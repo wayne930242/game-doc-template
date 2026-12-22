@@ -466,13 +466,13 @@ class TestUpdateAstroSiteBase:
         assert "site:" not in stripped
         assert "base:" not in stripped
 
-    def test_skips_and_warns_when_repository_url_unusable(self, capsys):
+    def test_writes_base_only_and_warns_when_repository_url_unusable(self, capsys):
         style = {"deployment": {"target": "github-pages", "base_path": "/my-repo"}}
 
         result = gn.update_astro_site_base(TEMPLATE_CONFIG, style)
 
-        assert result == TEMPLATE_CONFIG
-        assert "<github-username>" not in result
+        assert "\tbase: '/my-repo',\n" in result
+        assert "site:" not in result
         assert "repository.url" in capsys.readouterr().err
 
     def test_never_duplicates_manually_placed_site_base(self, capsys):
@@ -491,3 +491,32 @@ class TestUpdateAstroSiteBase:
 
         assert result == MANUAL_SITE_BASE_CONFIG
         assert capsys.readouterr().err
+
+    def test_nested_and_commented_keys_do_not_block_the_top_level_base(self, capsys):
+        config = TEMPLATE_CONFIG.replace(
+            "integrations: []",
+            "// base: '/c',\n\t/*\n\tsite: 'x',\n\t*/\n\tintegrations: [plug({\n\t\tbase: '/x',\n\t\tnote: 'a } b',\n\t})]",
+        )
+        assert "plug" in config
+
+        result = gn.update_astro_site_base(config, self.GH_STYLE)
+
+        assert result.startswith("export default defineConfig({\n\tsite: 'https://someone.github.io',\n\tbase: '/my-repo',\n")
+        assert "\t\tbase: '/x',\n" in result
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize("line", ["base: \"/hand\"", "'base': '/hand'", "base"])
+    def test_top_level_base_after_nested_options_is_hand_managed(self, line, capsys):
+        config = TEMPLATE_CONFIG.replace("});", f"\t{line},\n}});")
+
+        assert gn.update_astro_site_base(config, self.GH_STYLE) == config
+        assert capsys.readouterr().err
+
+    def test_hand_managed_site_keeps_its_value_and_gets_base(self):
+        config = TEMPLATE_CONFIG.replace("});", "\tsite: 'https://books.example',\n});")
+
+        result = gn.update_astro_site_base(config, self.GH_STYLE)
+
+        assert result.count("site:") == 1
+        assert "https://books.example" in result
+        assert "\tbase: '/my-repo',\n" in result

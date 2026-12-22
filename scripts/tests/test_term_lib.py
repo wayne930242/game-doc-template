@@ -236,3 +236,24 @@ def test_count_terms_batch_counts_cjk_terms():
     assert results["冒險者"][0] == 2
     assert results["冒險者"][1] == {"docs/a.md": 2}
     assert results["守密人"][0] == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "term", "expected"),
+    [
+        ("擲d6骰子。", "骰子", ["骰子"]),
+        ("失去3點生命。", "點", ["點"]),
+        ("扣除HP值。", "hp值", ["HP值"]),
+        ("扣除HP值。", "P值", []),
+        ("使用守密人GMs。", "守密人GM", []),
+    ],
+)
+def test_cjk_terms_match_beside_latin_text_and_keep_latin_boundaries(content, term, expected):
+    assert [content[s:e] for s, e in tl.find_term_spans(content, term)] == expected
+
+
+def test_forbidden_variant_inside_approved_translation_is_not_a_hit():
+    content = "恢復生命值。失去生命。"
+    spans = tl.find_forbidden_spans(content, "生命", ["生命值"])
+    assert spans == [(8, 10)]
+    assert tl.find_forbidden_spans(content, "生命", ["生命"]) == [(2, 4), (8, 10)]

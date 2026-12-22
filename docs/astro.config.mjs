@@ -50,8 +50,8 @@ export default defineConfig({
 			if (!link) continue;
 			const l = link.getBoundingClientRect();
 			const p = pane.getBoundingClientRect();
-			// 版面還沒算好，或該項目已經看得到，就不要動它
-			if (!p.height || (l.top >= p.top && l.bottom <= p.bottom)) continue;
+			// 版面還沒算好、所在群組已收合（高度為 0），或該項目已經看得到，就不要動它
+			if (!p.height || !l.height || (l.top >= p.top && l.bottom <= p.bottom)) continue;
 			// 直接改容器的 scrollTop，不用 scrollIntoView——後者會連整頁一起捲
 			pane.scrollTop += l.top - p.top - (p.height - l.height) / 2;
 		}

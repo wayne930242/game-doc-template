@@ -210,14 +210,18 @@ def migrate(
     style["deployment"] = {"target": "blog", "base_path": f"/books/{slug}"}
     config_path = repo / "docs/astro.config.mjs"
     config = config_path.read_text(encoding="utf-8")
+    updated = update_astro_site_title(update_astro_site_base(config, style), style)
+    if f"\tbase: '/books/{slug}',\n" not in updated:
+        raise ValueError(
+            "Could not update Astro base: put the existing base on its own tab-indented line, "
+            "single-quoted, directly after `defineConfig({` in docs/astro.config.mjs, then rerun"
+        )
+    package_path = repo / "docs/package.json"
+    merged_package = merge_package(json.loads(package_path.read_text(encoding="utf-8")), json.loads((TEMPLATE / "docs/package.json").read_text(encoding="utf-8")))
+    # Change files only after every check above has passed.
     old_base = astro_base(config)
     if old_base and old_base != f"/books/{slug}":
         report["content_files_rebased"] = strip_content_base(repo, old_base)
-    updated = update_astro_site_title(update_astro_site_base(config, style), style)
-    if updated == config and f"base: '/books/{slug}'" not in config:
-        raise ValueError("Could not update Astro base")
-    package_path = repo / "docs/package.json"
-    merged_package = merge_package(json.loads(package_path.read_text(encoding="utf-8")), json.loads((TEMPLATE / "docs/package.json").read_text(encoding="utf-8")))
     (repo / "scripts").mkdir(exist_ok=True)
     for name in ("export_site.py", "site_config.py"):
         shutil.copy2(TEMPLATE / "scripts" / name, repo / "scripts" / name)

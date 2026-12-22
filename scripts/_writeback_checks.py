@@ -30,8 +30,9 @@ def forbidden_term_warnings(content: str, glossary_path: Path) -> list[str]:
     if not entries:
         return []
     # _term_lib loads spaCy (seconds); import it only when there is something to match.
-    from _term_lib import find_term_spans, is_managed_term
+    from _term_lib import approved_translations, find_forbidden_spans, is_managed_term
 
+    translations = approved_translations(glossary)
     warnings = []
     for term, entry in entries.items():
         if not is_managed_term(term, entry):
@@ -39,7 +40,7 @@ def forbidden_term_warnings(content: str, glossary_path: Path) -> list[str]:
         # Cite the zh translation: the glossary key is usually English and must not go into zh prose.
         approved = entry.get("zh") or term
         for forbidden in entry["forbidden"]:
-            hits = find_term_spans(content, forbidden)
+            hits = find_forbidden_spans(content, forbidden, translations)
             if hits:
                 warnings.append(f"「{forbidden}」出現 {len(hits)} 次（術語表核准譯名為「{approved}」，原文 {term}）")
     return warnings

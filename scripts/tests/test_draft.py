@@ -134,6 +134,16 @@ def test_writeback_warns_about_forbidden_glossary_variants(monkeypatch, tmp_path
     assert "核准譯名為「壓力」" in err
 
 
+def test_writeback_accepts_approved_translation_containing_a_forbidden_variant(monkeypatch, tmp_path, capsys):
+    glossary = {
+        "_meta": {"description": "", "updated": ""},
+        "Hit Points": {"zh": "生命值", "status": "approved", "forbidden": ["生命"]},
+    }
+    _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n恢復生命值。\n", glossary)
+
+    assert "「生命」" not in capsys.readouterr().err
+
+
 def test_clean_writeback_prints_no_warning(monkeypatch, tmp_path, capsys):
     _writeback(monkeypatch, tmp_path, "---\ntitle: 測試\n---\n## 一\n\n**粗體**。\n")
 

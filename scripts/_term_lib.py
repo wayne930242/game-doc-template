@@ -309,16 +309,26 @@ def _contains_cjk(text: str) -> bool:
     return bool(CJK_CHAR_RE.search(text))
 
 
+def _cjk_pattern(term: str) -> re.Pattern[str]:
+    """Match a CJK term anywhere in a Han run, but keep word boundaries on its Latin edges."""
+    tail = term.split()[-1]
+    forms = {term} if _contains_cjk(tail) else _surface_forms(term)
+    union = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+    start = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", term) else ""
+    end = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
+    return re.compile(rf"{start}(?:{union}){end}", re.IGNORECASE)
+
+
 class _TermMatcher:
     """Index both kinds of matches once, then merge by source span per file."""
 
     def __init__(self, terms: Iterable[str]) -> None:
         self.lemmas: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
         self.surfaces: dict[str, dict[str, re.Pattern[str]]] = defaultdict(dict)
-        self.cjk: list[str] = []
+        self.cjk: dict[str, re.Pattern[str]] = {}
         for term in terms:
             if _contains_cjk(term):
-                self.cjk.append(term)
+                self.cjk[term] = _cjk_pattern(term)
                 continue
             if SPACY_AVAILABLE:
                 norms = _term_norms(term)
@@ -335,8 +345,8 @@ class _TermMatcher:
 
     def find(self, content: str) -> dict[str, set[tuple[int, int]]]:
         hits: dict[str, set[tuple[int, int]]] = defaultdict(set)
-        for term in self.cjk:
-            spans = {match.span() for match in re.finditer(re.escape(term), content)}
+        for term, pattern in self.cjk.items():
+            spans = {match.span() for match in pattern.finditer(content)}
             if spans:
                 hits[term] = spans
         if self.lemmas:
@@ -372,6 +382,28 @@ class _TermMatcher:
 
 def find_term_spans(content: str, term: str) -> list[tuple[int, int]]:
     return sorted(_TermMatcher([term]).find(content).get(term, ()))
+
+
+def approved_translations(glossary: dict[str, Any]) -> list[str]:
+    """Return the zh translations of all managed glossary entries."""
+    return [
+        entry["zh"] for term, entry in glossary.items()
+        if term != "_meta" and is_managed_term(term, entry) and entry.get("zh")
+    ]
+
+
+def find_forbidden_spans(content: str, forbidden: str, approved: Iterable[str]) -> list[tuple[int, int]]:
+    """Find a forbidden variant, ignoring hits inside a longer approved translation.
+
+    Forbidding 生命 must not flag the approved 生命值.
+    """
+    spans = find_term_spans(content, forbidden)
+    needle = forbidden.casefold()
+    longer = {zh for zh in approved if needle in zh.casefold() and needle != zh.casefold()}
+    if not spans or not longer:
+        return spans
+    covers = [span for zh in longer for span in find_term_spans(content, zh)]
+    return [(s, e) for s, e in spans if not any(cs <= s and e <= ce for cs, ce in covers)]
 
 
 def count_term(corpus: dict[str, str], term: str) -> tuple[int, dict[str, int]]:
