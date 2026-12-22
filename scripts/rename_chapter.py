@@ -30,7 +30,7 @@ from typing import Any, Sequence
 from generate_nav import deployment_base_path
 from init_create_progress import chapter_id_from_path
 from split_chapters import RESERVED_SECTION_SLUGS
-from translation_context import ContextError, current_fingerprints
+from translation_context import ContextError, changed_sources, current_fingerprints
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS_FILE = Path("chapters.json")
@@ -154,9 +154,7 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
     context_was_current = False
     if context is not None:
         try:
-            context_was_current = (
-                context.get("_meta", {}).get("chapters_fingerprint") == current_fingerprints(root)["chapters_fingerprint"]
-            )
+            context_was_current = "chapters_fingerprint" not in changed_sources(root, context.get("_meta", {}))
         except ContextError:
             context_was_current = False
 

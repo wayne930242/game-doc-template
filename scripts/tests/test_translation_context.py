@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import translation_context
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "translation_context.py"
 
@@ -214,13 +216,59 @@ def test_status_requires_full_refresh_for_source_or_chapter_changes(tmp_path: Pa
 
     write_project(tmp_path)
     chapters = json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8"))
-    chapters["chapters"]["rules"]["files"]["first"]["title"] = "Changed title"
+    chapters["chapters"]["rules"]["files"]["first"]["pages"] = [1, 3]
     (tmp_path / "chapters.json").write_text(json.dumps(chapters), encoding="utf-8")
     chapter_status = json.loads(run_cli(tmp_path, "status", "--json").stdout)
     assert chapter_status == {
         "status": "full_refresh_required",
         "reasons": ["chapters_fingerprint"],
     }
+
+
+def test_translated_labels_and_line_endings_keep_the_context_ready(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    assert run_cli(tmp_path, "init").returncode == 0
+    complete_context(tmp_path)
+    assert run_cli(tmp_path, "finalize").returncode == 0
+
+    chapters = json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8"))
+    chapters["chapters"]["rules"]["title"] = "規則"
+    chapters["chapters"]["rules"]["files"]["first"].update(title="第一章", description="開場規則")
+    (tmp_path / "chapters.json").write_text(json.dumps(chapters), encoding="utf-8")
+    book = tmp_path / "data" / "markdown" / "book.md"
+    book.write_bytes(book.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+    assert json.loads(run_cli(tmp_path, "status", "--json").stdout) == {"status": "ready", "reasons": []}
+
+
+def test_context_recorded_with_the_old_fingerprints_stays_valid(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    book = tmp_path / "data" / "markdown" / "book.md"
+    book.write_bytes(b"# First\r\n\r\nAlpha.\r\n")
+    assert run_cli(tmp_path, "init").returncode == 0
+    complete_context(tmp_path)
+    context = load_context(tmp_path)
+    ordered = translation_context._ordered_chapters(
+        json.loads((tmp_path / "data" / "translation-progress.json").read_text(encoding="utf-8"))
+    )
+    config = json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8"))
+    old = {
+        "source_fingerprint": translation_context._source_fingerprint(tmp_path, ordered, legacy=True),
+        "chapters_fingerprint": translation_context._sha256(
+            translation_context._canonical_json(
+                translation_context._chapter_mapping_payload(config, ordered, legacy=True)
+            )
+        ),
+    }
+    current = translation_context.current_fingerprints(tmp_path)
+    assert all(old[name] != current[name] for name in old)
+    context["_meta"].update(old)
+    (tmp_path / "data" / "translation-context.json").write_text(json.dumps(context), encoding="utf-8")
+
+    assert run_cli(tmp_path, "finalize").returncode == 0
+
+    meta = load_context(tmp_path)["_meta"]
+    assert {name: meta[name] for name in old} == {name: current[name] for name in old}
 
 
 def test_status_requires_only_decision_refresh_for_glossary_or_style_changes(tmp_path: Path) -> None:
