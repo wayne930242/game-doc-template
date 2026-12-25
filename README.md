@@ -134,11 +134,11 @@ uv run python scripts/generate_nav.py
 | 社群分享圖 | `docs/public/og-image.jpg` | 1200x630                    |
 | 首頁主圖   | `docs/src/assets/hero.jpg` | 560x560，會裁切成圓形       |
 | 書籍封面   | `docs/src/assets/covers/<頂層 slug>.webp` | 510x660，有封面的書會排進首頁書架 |
-| 網站圖示   | `docs/public/favicon.svg`  | 32x32                       |
+| 分頁圖示   | `docs/public/favicon.svg`  | 32x32，請換成這個網站專屬的圖案 |
 
 `uv run python scripts/make_cover.py data/pdfs/<name>.pdf <slug>` 可以把 PDF 第一頁存成書籍封面。
 
-書中的大圖點一下會開啟原尺寸；同一段落裡的多張圖會並排。圖說、把小圖放在文字旁等寫法見 `.agents/rules/docs-conventions.md`。
+書中的大圖點一下會在同一頁放大，可以縮放、拖曳與左右換圖；同一段落裡的多張圖會並排。圖說、把小圖放在文字旁等寫法見 `.agents/rules/docs-conventions.md`。
 
 ### 背景圖設定
 

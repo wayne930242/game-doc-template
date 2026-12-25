@@ -59,7 +59,8 @@ def locate(turns: Turns, keys: Sequence[str]) -> dict[int, int]:
     """Find the block that starts each PDF page; keys are the unit_key() of every block of the page.
 
     Beginnings are searched in the joined text, so it does not matter when a repair split or merged blocks.
-    Pages must follow each other, which settles beginnings that occur more than once.
+    Pages must follow each other in the order they were recorded, which settles beginnings that occur more
+    than once. Page numbers may jump back where the site joins a story that the book splits.
     """
     texts = [key.lstrip("#") for key in keys]
     offsets = [0, *accumulate(map(len, texts))]
@@ -83,7 +84,7 @@ def locate(turns: Turns, keys: Sequence[str]) -> dict[int, int]:
                     options[block] = max(options.get(block, 0), score)
         found = []
         for block, score in options.items():
-            before = [i for i, link in enumerate(chain) if link[1] < page and link[2] < block]
+            before = [i for i, link in enumerate(chain) if link[1] != page and link[2] < block]
             best = max(before, key=lambda i: chain[i][0], default=-1)
             # Among equal beginnings the one nearest to the previous page wins.
             far = 0.05 * (block - (chain[best][2] if best >= 0 else 0)) / len(texts)

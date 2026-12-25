@@ -5,7 +5,7 @@
     uv run python scripts/recurring_lines.py [目錄或頁面 …]        列出譯法不一致的句子
     uv run python scripts/recurring_lines.py --write [目錄或頁面 …] 把已完成的頁面改成最常用的譯法
 
-原文來自 data/source/（draft.py writeback 會保留）。只比對標題與 30 個字元以上的整行文字；
+原文來自 data/source/（draft.py writeback 會保留）。只比對標題與 30 個字元以上的整行文字，標題只列出、不改寫；
 各頁首次出現的術語原文括註（例如「強韌（Toughness）」）不列入比較，也不會被移動。
 分批翻譯時 wave.py 會自動統一當批草稿，並把已有的譯法附在譯者 brief 裡。
 """
@@ -40,6 +40,7 @@ class Use:
     line: int
     text: str  # translation without glosses and links
     done: bool
+    heading: bool = False
 
 
 def _spaced(left: str, right: str) -> str:
@@ -92,7 +93,7 @@ def collect(root: Path, pages: Iterable[tuple[str, Path, bool]]) -> dict[str, li
             if not certain or theirs[target].end >= 0 or theirs[target].kind != ours[index].kind:
                 continue
             if HAN.search(translated := lines[theirs[target].line]):
-                found[line].append(Use(path, theirs[target].line, bare(translated), done))
+                found[line].append(Use(path, theirs[target].line, bare(translated), done, ours[index].kind.startswith("heading")))
     return found
 
 
@@ -120,7 +121,10 @@ def known_lines(root: Path, page: str) -> dict[str, str]:
 
 
 def unify(root: Path, pages: Iterable[tuple[str, Path, bool]], change: Iterable[Path], write: bool) -> list[str]:
-    """Rewrite the lines that differ in the files of `change`; returns what differs."""
+    """Rewrite the lines that differ in the files of `change`; returns what differs.
+
+    Headings are only listed. One English heading often needs two names, 「行動」 for the rules and 「行動表」 for the table.
+    """
     changeable, remarks = set(change), []
     edits: dict[Path, dict[int, str]] = defaultdict(dict)
     for line, uses in collect(root, pages).items():
@@ -132,7 +136,9 @@ def unify(root: Path, pages: Iterable[tuple[str, Path, bool]], change: Iterable[
             remarks.append(f"{line[:120]}\n  = {chosen}")
         for use in others:
             remarks.append(f"  {use.path.relative_to(root).as_posix().split('content/docs/')[-1]}:{use.line + 1}　{use.text}")
-            if LINK.search(restore_headings(use.path.read_text(encoding="utf-8")).split("\n")[use.line]):
+            if use.heading:
+                remarks[-1] += "（標題只列出不改：譯者可能刻意區分，請自行判斷）"
+            elif LINK.search(restore_headings(use.path.read_text(encoding="utf-8")).split("\n")[use.line]):
                 remarks[-1] += "（這行有連結，請手動修改）"
             else:
                 edits[use.path][use.line] = chosen

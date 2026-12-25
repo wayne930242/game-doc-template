@@ -50,7 +50,7 @@ export default defineConfig({
 				},
 				// 原書頁碼：右下角的目前頁碼與隱藏按鈕（build/book-pages.json 沒有資料時不顯示）
 				{ tag: 'script', content: bookPagesScript },
-				// 點圖片看原尺寸
+				// 書中圖片：點一下在同一頁放大檢視
 				{ tag: 'script', content: bookImagesScript },
 			],
 			defaultLocale: 'root',

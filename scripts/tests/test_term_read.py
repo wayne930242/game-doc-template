@@ -40,3 +40,19 @@ def test_forbidden_gate_ignores_hits_inside_the_approved_translation(
         assert "生命 (for Hit Points): 1" in capsys.readouterr().out
     else:
         tr.main()
+
+
+@pytest.mark.parametrize(("source", "fails"), [("Recover Hit Points.", False), ("Nothing here.", True)])
+def test_missing_terms_are_looked_up_in_the_kept_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, source: str, fails: bool
+) -> None:
+    (tmp_path / "rules.md").write_text(source, encoding="utf-8")
+    monkeypatch.setattr(tr, "SOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["term_read.py", "--fail-on-missing", "--no-schema-validate"])
+    monkeypatch.setattr(tr, "load_glossary", lambda _path: {"Hit Points": {"zh": "生命值", "status": "approved"}})
+    monkeypatch.setattr(tr, "load_or_build_index", lambda _root, force: ({"a.md": "恢復生命值。"}, "fp"))
+    if fails:
+        with pytest.raises(SystemExit):
+            tr.main()
+    else:
+        tr.main()

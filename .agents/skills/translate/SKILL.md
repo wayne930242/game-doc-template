@@ -61,7 +61,7 @@ uv run python scripts/wave.py start --size 3   # or name the pages
 It marks the next chapters in progress, registers their drafts in book order and writes one brief per chapter: the full source, its context, approved and reference-only terms, style decisions, [translator style](./translator-style.md) and the lines finished pages already translate. Never construct a draft path.
 Gate: `wave.py start` exits 0; dispatch one wave together, each worker reading only its brief.
 `start` also works while the previous wave is in review, so two waves can overlap; `wave.py status` shows the stage of every open chapter.
-When translators return, settle their proposed terms before the next `start`: check each line, resolve every ⚠️ clash, then add them and refresh the context.
+When translators return, settle their proposed terms before the next `start`. `terms` leaves out words that the book uses on one page only. Check each line: delete ordinary words, keep what must read the same everywhere, resolve every ⚠️ clash, then add them and refresh the context.
 ```bash
 uv run python scripts/wave.py terms --out .state/translate/terms.tsv
 uv run python scripts/term_edit.py --batch .state/translate/terms.tsv --no-cal
@@ -85,8 +85,8 @@ Request a second semantic review only if a repaired issue still needs judgment.
 ```bash
 uv run python scripts/wave.py finish
 ```
-For every reviewed chapter it applies the replacements, gives recurring lines one translation, validates again, keeps the source in `data/source/`, writes the draft back in book order, marks the chapter completed and adds to the lists in `data/notes/`.
-Exit 1 means a chapter stayed open: a critical or major finding could not be applied or needs a decision. Repair only those blocks with the refiner or ask the user, remove the settled findings from the review file, and run `finish` again; pause the chapter after one targeted repair and continue independent chapters.
+For every reviewed chapter it applies the replacements, gives recurring lines one translation (headings that differ are only listed), validates again, keeps the source in `data/source/`, writes the draft back in book order, marks the chapter completed and adds to the lists in `data/notes/`.
+Exit 1 means a chapter stayed open: a critical or major finding could not be applied or needs a decision. Repair only those blocks with the refiner or ask the user, then run `wave.py finish --settled <page>`; pause the chapter after one targeted repair and continue independent chapters.
 ```bash
 uv run python scripts/generate_nav.py  # only when navigation metadata changed
 ```
@@ -100,7 +100,7 @@ uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden
 ```
 Gate: both commands exit 0; run `terminology` in check mode, fixing deterministic violations and asking only for real translation decisions.
 Report partial scope only; once every entry is completed, run `check-completeness` once and require a pass before the website handoff.
-Read `uv run python scripts/recurring_lines.py`; with `--write` it gives the listed lines the most used translation.
+Read `uv run python scripts/recurring_lines.py`; with `--write` it gives the listed lines the most used translation. It never changes a heading: decide yourself whether two names for one source heading are meant.
 Then fit the source heading levels to the site rules; hidden comments keep the source headings for later comparison.
 ```bash
 uv run python scripts/heading_levels.py normalize
