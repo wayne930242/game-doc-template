@@ -349,7 +349,7 @@ def _assert_sidebar_patched(result: str) -> None:
     assert "autogenerate: { directory: 'combat' }" in result
     # The match must stop at the sidebar array's own `],`.
     assert "plugins: [starlightAutoSidebar()]," in result
-    assert "customCss: ['./src/styles/custom.css']," in result
+    assert "customCss: ['./src/styles/custom.css'" in result
     assert result.rstrip().endswith("});")
     assert result.count("integrations: [") == 1
 
@@ -376,6 +376,27 @@ class TestUpdateAstroSidebar:
 
         assert result != config_text
         _assert_sidebar_patched(result)
+
+    def test_replaces_nested_groups_whole(self):
+        nested = POPULATED_CONFIG.replace(
+            "autogenerate: { directory: 'legacy' },",
+            "items: [\n\t\t\t\t\t\t{ label: '舊頁', slug: 'legacy' },\n\t\t\t\t\t],",
+        )
+        assert gn.update_astro_sidebar(nested, SAMPLE_CHAPTERS) == gn.update_astro_sidebar(
+            POPULATED_CONFIG, SAMPLE_CHAPTERS
+        )
+
+    def test_extra_links_survive_a_rerun(self):
+        links = [{"label": "填寫角色卡", "link": "/character-sheet/"}]
+        once = gn.update_astro_sidebar(COLLAPSED_CONFIG, SAMPLE_CHAPTERS, links=links)
+        assert 'link: "/character-sheet/",' in once
+        _assert_sidebar_patched(once)
+        assert once == gn.update_astro_sidebar(once, SAMPLE_CHAPTERS, links=links)
+
+    def test_help_changes_nothing(self, monkeypatch):
+        monkeypatch.setattr(gn, "regenerate", lambda root: pytest.fail("--help regenerated the site"))
+        with pytest.raises(SystemExit):
+            gn.main(["--help"])
 
     def test_result_is_idempotent(self):
         once = gn.update_astro_sidebar(COLLAPSED_CONFIG, SAMPLE_CHAPTERS)

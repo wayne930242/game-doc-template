@@ -48,6 +48,8 @@ def merge_configs(
     }
     if "images" in first:
         result["images"] = first["images"]
+    if links := [link for cfg in configs for link in cfg.get("sidebar_links", [])]:
+        result["sidebar_links"] = links
     for cfg in configs:
         slug = cfg["slug"]
         try:

@@ -230,6 +230,17 @@ def resolve_route(route: str, docs: Path, base: str) -> Path | None:
     return None
 
 
+def is_astro_page(route: str, docs: Path, base: str) -> bool:
+    """網站程式頁（例如角色卡）放在 docs/src/pages，不在文件目錄裡。"""
+    route = route.strip('/')
+    if base and route.startswith(base + '/'):
+        route = route[len(base):].strip('/')
+    if not route or '\0' in route:
+        return False
+    page = docs.parents[1] / 'pages' / route
+    return page.with_name(f'{page.name}.astro').is_file() or (page / 'index.astro').is_file()
+
+
 def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> list[Finding]:
     result = []
     anchors: dict[Path, set[str]] = {}
@@ -244,6 +255,8 @@ def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> lis
         target = resolve_route(unquote(url.path), docs, base)
         filename = file.relative_to(PROJECT_ROOT).as_posix()
         if target is None:
+            if is_astro_page(unquote(url.path), docs, base):
+                continue
             result.append(Finding(filename, n, 'internal_link', 'FAIL', f'找不到站內頁面：{unquote(href)}'))
         elif url.fragment:
             if target not in anchors:

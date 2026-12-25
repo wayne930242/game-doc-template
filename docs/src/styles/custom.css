@@ -447,6 +447,8 @@ h1, h2, h3, h4, h5, h6 {
    ============================================ */
 
 .starlight-aside {
+  /* 連結與強調字：預設是深藍色，在深色底上看不清楚 */
+  --sl-color-asides-text-accent: var(--sl-color-text-accent);
   border-radius: 12px !important;
   border-left-width: 3px !important;
 }

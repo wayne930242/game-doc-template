@@ -434,3 +434,26 @@ class TestRealignHeadingLevels:
         assert "# 物種" in result
         assert "###### 卡片標題" in result
         assert count == 0
+
+
+PROSE = "---\ntitle: T\n---\n\n## A\n\nFirst.\n\n- item\n  wrapped\n\n<b>Second</b> one.\n\n> quote\n>\n> more\n\nLast.\n"
+
+
+@pytest.mark.parametrize(
+    ("draft", "message"),
+    [
+        (PROSE.replace("\n\nLast.\n", "\n"), "4 paragraph(s)"),
+        (PROSE.replace("First.\n\n", ""), "1 paragraph(s)"),
+        (PROSE.replace("Last.", "Last.\n\nNew."), "5 paragraph(s)"),
+    ],
+)
+def test_cli_rejects_a_changed_number_of_paragraphs(tmp_path, draft, message):
+    result = run_validator(tmp_path, PROSE, draft)
+    findings = json.loads(result.stdout)["findings"]
+    assert result.returncode == 1 and len(findings) == 1
+    assert message in findings[0]["message"]
+
+
+def test_cli_allows_comments_and_rewrapped_lines(tmp_path):
+    draft = PROSE.replace("Last.", "<!-- untranslated: reason -->\nLast\nline.").replace("item\n  wrapped", "item")
+    assert run_validator(tmp_path, PROSE, draft).returncode == 0

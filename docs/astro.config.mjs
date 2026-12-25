@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import remarkCjkFriendly from 'remark-cjk-friendly';
 import starlightAutoSidebar from 'starlight-auto-sidebar';
 
 // ============================================
@@ -24,6 +25,8 @@ const SITE_CONFIG = {
 export default defineConfig({
 	markdown: {
 		smartypants: false,
+		// 粗體、斜體緊鄰中文標點時也能正確顯示，例如 **重點。**接著寫
+		remarkPlugins: [remarkCjkFriendly],
 	},
 	integrations: [
 		starlight({

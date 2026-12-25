@@ -70,7 +70,7 @@ Collect every return before changing shared state; isolate failed or ambiguous c
 ```bash
 uv run python scripts/validate_translation_structure.py <ABSOLUTE_SOURCE_PATH> <ABSOLUTE_DRAFT_PATH> --json
 ```
-Repair only reported structure differences and rerun; independent chapters may validate and review concurrently.
+Repair only reported structure differences and rerun; the validator compares paragraph counts once the blocks match, so a second run can report a dropped paragraph; independent chapters may validate and review concurrently.
 Gate: `validate_translation_structure.py` exits 0 before semantic review.
 
 ### 5. Review semantics once

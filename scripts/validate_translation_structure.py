@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import argparse
+from bisect import bisect_right
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 import json
@@ -31,6 +32,7 @@ JSX_TAG_RE = re.compile(
     r"<(?P<closing>/)?(?P<name>[A-Za-z][A-Za-z0-9_.:-]*)(?P<attrs>[^<>]*?)(?P<self>/)?>"
 )
 JSX_PROP_RE = re.compile(r"(?:^|\s)([A-Za-z_:][A-Za-z0-9_.:-]*)(?=\s*=|\s|$)")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 TABLE_SEPARATOR_CELL_RE = re.compile(r"^:?-{3,}:?$")
 
 
@@ -74,6 +76,8 @@ class StructureToken:
             return f"fence(language={language}, closed={detail['closed']})"
         if self.kind == "frontmatter":
             return "frontmatter(keys/shape)"
+        if self.kind == "paragraphs":
+            return f"{detail['count']} paragraph(s)"
         if detail:
             rendered = ", ".join(f"{key}={value}" for key, value in self.detail)
             return f"{self.kind}({rendered})"
@@ -631,6 +635,81 @@ def compare_structure(
     return findings
 
 
+def _paragraph_lines(text: str, tokens: Sequence[StructureToken]) -> list[int]:
+    """Return the first line of each prose paragraph; comments and text inside other blocks do not count."""
+    lines = COMMENT_RE.sub(lambda match: "\n" * match.group(0).count("\n"), text).splitlines()
+    kinds: dict[int, str] = {}
+    for token in tokens:
+        kinds.setdefault(token.line, token.kind)
+    _, index = _frontmatter_shape(lines)
+    found: list[int] = []
+    open_block = False
+    while index < len(lines):
+        line, kind = lines[index].strip(), kinds.get(index + 1)
+        if kind == "fence":
+            marker = FENCE_RE.match(lines[index]).group("fence")
+            index += 1
+            while index < len(lines) and not re.fullmatch(rf"{re.escape(marker[0])}{{{len(marker)},}}", lines[index].strip()):
+                index += 1
+            open_block = False
+        elif kind in {"list_item", "table"} or line.startswith("|"):
+            open_block = True  # wrapped text right below belongs to the item or table
+        elif not line.strip("> ") or kind in {"heading", "admonition_open", "admonition_close"}:
+            open_block = False
+        elif kind == "import":
+            _, index = _normalized_import(lines, index)
+            open_block = False
+        elif line.startswith("<") and not JSX_TAG_RE.sub("", (tag := _collect_mdx_tag(lines, index))[0]).strip():
+            index = tag[1]  # a component; a sentence that opens with <b> is prose
+            open_block = False
+        elif re.fullmatch(r"(?:[-*_]\s*){3,}", line):
+            open_block = False
+        elif not open_block:
+            found.append(index + 1)
+            open_block = True
+        index += 1
+    return found
+
+
+def compare_paragraphs(
+    source_text: str,
+    draft_text: str,
+    source_path: Path = Path("source.md"),
+    draft_path: Path = Path("draft.md"),
+) -> list[dict[str, Any]]:
+    """Compare the number of paragraphs between each two structural blocks.
+
+    Only meaningful once `compare_structure` finds no difference, because the blocks are the anchors.
+    A draft that dropped or merged a paragraph has the same blocks and passes that comparison.
+    """
+    source_tokens, draft_tokens = extract_structure(source_text), extract_structure(draft_text)
+
+    def grouped(text: str, tokens: Sequence[StructureToken]) -> dict[int, list[int]]:
+        starts = [token.line for token in tokens]
+        groups: dict[int, list[int]] = {}
+        for line in _paragraph_lines(text, tokens):
+            groups.setdefault(bisect_right(starts, line), []).append(line)
+        return groups
+
+    source_groups, draft_groups = grouped(source_text, source_tokens), grouped(draft_text, draft_tokens)
+
+    def token_for(groups: dict[int, list[int]], tokens: Sequence[StructureToken], at: int) -> StructureToken:
+        lines = groups.get(at, [])
+        line = lines[0] if lines else tokens[at - 1].line if at else 1
+        return StructureToken.create("paragraphs", line, count=len(lines))
+
+    return [
+        _finding(
+            token_for(source_groups, source_tokens, at),
+            token_for(draft_groups, draft_tokens, at),
+            source_path,
+            draft_path,
+        )
+        for at in range(len(source_tokens) + 1)
+        if len(source_groups.get(at, [])) != len(draft_groups.get(at, []))
+    ]
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Compare protected Markdown block shape between source and draft."
@@ -673,12 +752,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_error(args, "invalid_utf8", f"Markdown must be UTF-8: {error}")
         return 2
 
-    findings = compare_structure(
-        source_text,
-        draft_text,
-        source_path=args.source,
-        draft_path=args.draft,
-    )
+    texts, names = (source_text, draft_text), {"source_path": args.source, "draft_path": args.draft}
+    findings = compare_structure(*texts, **names) or compare_paragraphs(*texts, **names)
     payload = {
         "valid": not findings,
         "source": str(args.source),
