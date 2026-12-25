@@ -152,6 +152,8 @@ function client() {
 	}
 
 	function start() {
+		// 圖片開著時重新整理，紀錄裡還留著「圖片開著」；不清掉的話，下次要按兩次才關得掉
+		if (history.state?.bookViewer) history.replaceState({ ...history.state, bookViewer: undefined }, '');
 		for (const img of document.querySelectorAll('.sl-markdown-content img')) {
 			if (img.closest('a, button, .no-zoom')) continue;
 			if ((Number(img.getAttribute('width')) || img.naturalWidth || SMALL) < SMALL) continue;

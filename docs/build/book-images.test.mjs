@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bookImagesScript } from './book-images.mjs';
 
-function run(images) {
+function run(images, history = { state: null }) {
 	const link = () => ({
 		attributes: {}, children: [], on: {},
 		setAttribute(name, value) { this.attributes[name] = value; },
 		append(node) { this.children.push(node); },
 		addEventListener(name, listener) { this.on[name] = listener; },
 	});
-	new Function('document', bookImagesScript)({ readyState: 'complete', querySelectorAll: () => images, createElement: link });
+	new Function('document', 'history', bookImagesScript)({ readyState: 'complete', querySelectorAll: () => images, createElement: link }, history);
 }
 
 const image = (width, inside = null) => ({
@@ -51,6 +51,12 @@ test('小圖示與已經在連結裡的圖不處理', () => {
 	run([icon, linked]);
 	assert.equal(icon.link, undefined);
 	assert.equal(linked.link, undefined);
+});
+
+test('圖片開著時重新整理，會清掉紀錄裡的狀態', () => {
+	const history = { state: { index: 2, bookViewer: true }, replaceState(state) { this.state = state; } };
+	run([], history);
+	assert.deepEqual(history.state, { index: 2, bookViewer: undefined });
 });
 
 test('程式可以直接放進網頁', () => {

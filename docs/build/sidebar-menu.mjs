@@ -21,3 +21,9 @@ export function tidyMenu(sidebar) {
 	const long = count(sidebar) > LONG;
 	return sidebar.map((entry) => tidy(entry, 0, long));
 }
+
+/** The id a content page would have at this address: 「/repo/rules/combat/」 → 「rules/combat」 on a site under 「/repo」. */
+export function contentId(address, base = '/') {
+	const [route, root] = [decodeURI(address).replace(/[?#].*$/, ''), base.replace(/\/+$/, '')];
+	return (root && `${route}/`.startsWith(`${root}/`) ? route.slice(root.length) : route).replace(/^\/|\/$/g, '');
+}

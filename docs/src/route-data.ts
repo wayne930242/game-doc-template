@@ -7,7 +7,7 @@
 // 工具頁列在 chapters.json 的 sidebar_links，會排在側邊欄最下面；夾在規則中間時，前後兩頁規則之間的連結也會消失。
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
 import { getCollection } from 'astro:content';
-import { tidyMenu } from '../build/sidebar-menu.mjs';
+import { contentId, tidyMenu } from '../build/sidebar-menu.mjs';
 
 let contentIds: Promise<Set<string>> | undefined;
 
@@ -17,7 +17,7 @@ export const onRequest = defineRouteMiddleware(async ({ locals }, next) => {
 
 	contentIds ??= getCollection('docs').then((entries) => new Set(entries.map((entry) => entry.id)));
 	const ids = await contentIds;
-	const isContent = (path: string) => ids.has(decodeURI(path).replace(/[?#].*$/, '').replace(/^\/|\/$/g, ''));
+	const isContent = (path: string) => ids.has(contentId(path, import.meta.env.BASE_URL));
 
 	const { id, pagination } = locals.starlightRoute;
 	locals.starlightRoute.sidebar = tidyMenu(locals.starlightRoute.sidebar);
