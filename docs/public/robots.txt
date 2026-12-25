@@ -1,2 +1,12 @@
+# 分享連結時抓標題與預覽圖的爬蟲，不是搜尋引擎
+User-agent: facebookexternalhit
+User-agent: Twitterbot
+User-agent: LinkedInBot
+User-agent: Slackbot
+User-agent: Discordbot
+User-agent: TelegramBot
+User-agent: WhatsApp
+Allow: /
+
 User-agent: *
 Disallow: /

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build && node search/build/index.mjs && node build/rebase-urls.mjs",
+    "build": "astro build && node search/build/index.mjs && node build/social-preview.mjs && node build/rebase-urls.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "test": "node --test search/**/*.test.mjs build/**/*.test.mjs",
@@ -19,6 +19,7 @@
     "astro": "5.17.3",
     "node-html-parser": "^9.0.1",
     "pagefind": "1.4.0",
+    "remark-cjk-friendly": "2.3.6",
     "sharp": "^0.34.2",
     "starlight-auto-sidebar": "^0.2.0"
   }

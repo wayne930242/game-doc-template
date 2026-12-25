@@ -343,9 +343,11 @@ GitHub Pages 是純靜態託管，沒有 middleware，無法做密碼保護—�
 2. 新增 `SITE_PASSWORD`，值為您想要的密碼
 3. 重新部署
 
-未設定此變數則不啟用保護。
+未設定此變數則不啟用保護，整個網站公開。
 
-> **已知風險（刻意保留）**：`middleware.ts` 會放行社群平台爬蟲的 User-Agent（`facebookexternalhit`、`Twitterbot`、`Slackbot` 等），以便分享連結時能產生 OG 預覽。這代表任何人只要偽造 User-Agent（例如 `curl -A Twitterbot`）即可完整繞過密碼閘道。因此此功能**不是安全邊界**，僅能阻擋隨手點入的訪客，請勿用來保護機密或未授權散布的內容。若需要真正的存取控制，請改用平台層級的驗證（例如 Vercel Authentication）或不要公開部署。
+設定後，書頁、書中圖片與搜尋索引都要密碼。分享連結時仍會顯示預覽：建置時另外為每頁產生只含標題、簡介與預覽圖的 `/_preview/` 頁面，`middleware.ts` 把社群爬蟲（`facebookexternalhit`、`Twitterbot`、`Slackbot` 等）導到那裡。User-Agent 可以偽造，所以這些資訊等於公開；不想讓人看到的內容不要寫進頁面簡介或預覽圖。更改密碼或第一次設定後都要重新部署。
+
+預覽圖放在 `docs/public/og-image.jpg`（也可用 `.png` 或 `.webp`）。網站網址取自 `astro.config.mjs` 的 `site`，沒有設定時用 Vercel 提供的網域；兩者都沒有時不會加上預覽圖。
 
 ### 匯出到 host 網站（可選）
 
@@ -435,7 +437,7 @@ python3 <template>/tools/compare_blog_export.py <baseline-dist> <dir> --base /bo
 **Vercel 舊站**：確認書已在 host 網站上線後，刪除舊的 Vercel 專案（舊網址隨之失效），並在書站 repo 移除舊的密碼閘門：
 
 ```bash
-git rm middleware.ts api/site-auth.ts vercel.json
+git rm middleware.ts api/site-auth.ts lib/site-auth-shared.ts lib/social-preview.ts vercel.json
 git commit -m "chore: remove the old Vercel password gate"
 git push
 ```

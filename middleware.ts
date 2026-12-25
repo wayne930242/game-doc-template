@@ -1,4 +1,5 @@
 import { COOKIE_NAME, escapeHtml, verifyAuthCookieValue } from "./lib/site-auth-shared";
+import { isSocialCrawler, previewPath } from "./lib/social-preview";
 
 const PASSWORD = process.env.SITE_PASSWORD || "";
 
@@ -74,22 +75,6 @@ function getLoginHTML(redirectPath: string, error: boolean) {
 </html>`;
 }
 
-// Social media crawlers for OG preview
-const SOCIAL_CRAWLERS = [
-  /facebookexternalhit/i,
-  /Twitterbot/i,
-  /LinkedInBot/i,
-  /Slackbot/i,
-  /Discordbot/i,
-  /TelegramBot/i,
-  /WhatsApp/i,
-];
-
-function isSocialCrawler(userAgent: string | null): boolean {
-  if (!userAgent) return false;
-  return SOCIAL_CRAWLERS.some((pattern) => pattern.test(userAgent));
-}
-
 export default async function middleware(request: Request) {
   // Skip if no password configured
   if (!PASSWORD) {
@@ -104,16 +89,18 @@ export default async function middleware(request: Request) {
     return;
   }
 
-  // Skip for social media crawlers (OG preview)
-  const userAgent = request.headers.get("user-agent");
-  if (isSocialCrawler(userAgent)) {
-    return;
-  }
-
   const cookieHeader = request.headers.get("cookie");
   const authCookie = getCookie(cookieHeader, COOKIE_NAME);
   if (await verifyAuthCookieValue(authCookie, PASSWORD)) {
     return;
+  }
+
+  // 社群爬蟲只拿到標題、簡介與預覽圖。這個標頭就是 @vercel/functions 的 rewrite()
+  const preview = previewPath(pathname);
+  if (preview && isSocialCrawler(request.headers.get("user-agent"))) {
+    return new Response(null, {
+      headers: { "x-middleware-rewrite": new URL(preview, url).toString() },
+    });
   }
 
   const error = url.searchParams.get("error") === "1";
@@ -127,6 +114,8 @@ export default async function middleware(request: Request) {
   });
 }
 
+// 不用密碼的只有：預覽頁、預覽圖、網站圖示、robots.txt 與登入用的 api。
+// _astro 放書中圖片、樣式與程式，也要密碼；登入頁的樣式寫在頁面內，不會用到它。
 export const config = {
-  matcher: ["/((?!_astro|favicon|robots|api).*)"],
+  matcher: ["/((?!_preview/|og-image\\.(?:jpg|png|webp)$|favicon\\.[a-z]+$|robots\\.txt$|api/).*)"],
 };
