@@ -2,6 +2,7 @@
 """整理網站頁面的標題層級，並以 HTML 註解保留原檔的標題，供日後逐行比對。
 
 網站規則：頁面標題由 frontmatter 的 title 顯示，內文標題從 H2 開始、不跳級，也不重複頁面標題。
+同一節裡，排在第一個大標題前面的小標題維持較小的層級，不會變成和大標題同級。
 原書的標題階層不符合這項規則，所以改動過的標題都在同一行留下不會顯示的標記：
 
 - 層級改過的標題：`### 特性 <!-- src-heading: h4 -->`
@@ -80,6 +81,37 @@ def _repeats_title(name: str, title: str) -> bool:
     return bool(title) and any(text == title or title.endswith(f"：{text}") for text in (name, GLOSS_RE.sub("", name)))
 
 
+def target_levels(levels: Sequence[int], top: int = 2) -> list[int]:
+    """Levels without gaps, from H2 on. Headings of one section that were equal stay equal.
+
+    A small heading that stands before the first larger one of its section keeps its smaller size, as in the
+    book, so it does not look like the equal of what follows: H4, H3 become H3, H2.
+    """
+    if not levels:
+        return []
+    largest = min(levels)
+    targets: list[int] = []
+    below: list[int] = []
+    for level in levels:
+        if level == largest:
+            targets += target_levels(below, top + 1) + [top]
+            below = []
+        else:
+            below.append(level)
+    return targets + target_levels(below, top + 1)
+
+
+def is_level_gap(levels: Sequence[int], at: int, title: int = 1) -> bool:
+    """Whether the heading at this position skips a level. A small heading before the first larger one of its
+    section does not."""
+    above, lowest = levels[at - 1] if at else title, levels[at]
+    for later in levels[at + 1 :]:
+        if later <= above or later < lowest - 1:
+            break
+        lowest = min(lowest, later)
+    return lowest > above + 1
+
+
 def normalize_headings(text: str) -> str:
     """Start at H2, never skip a level, drop a first heading that repeats the page title."""
     lines = restore_headings(text).split("\n")
@@ -105,12 +137,7 @@ def normalize_headings(text: str) -> str:
         lines[first] = f"## {name} <!-- src-heading: h1 -->"
         headings = headings[1:]
 
-    open_levels: list[int] = []
-    for index, level, name in headings:
-        while open_levels and open_levels[-1] >= level:
-            open_levels.pop()
-        open_levels.append(level)
-        target = len(open_levels) + 1
+    for (index, level, name), target in zip(headings, target_levels([item[1] for item in headings])):
         if target != level:
             lines[index] = f"{'#' * target} {name} <!-- src-heading: h{level} -->"
     return "\n".join(lines)

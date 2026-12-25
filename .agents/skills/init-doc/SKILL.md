@@ -83,6 +83,10 @@ uv run python scripts/style_decisions.py set-site \
   --tagline "<USER_INPUT>" \
   --intro "<USER_INPUT>"
 ```
+The home page lists the books (or chapters), then 「遊戲時常查」, then the tools of `sidebar_links`. For a site with several books save each cover under its top-level slug; the picture must not show the buyer's name or order number:
+```bash
+uv run python scripts/make_cover.py data/pdfs/<name>.pdf <slug>
+```
 If `site.original_title` is empty, record the source-language title:
 ```bash
 uv run python scripts/style_decisions.py set-site --original-title "<title>"
@@ -126,6 +130,15 @@ Gate: `uv run python scripts/term_read.py --fail-on-missing --fail-on-forbidden`
 
 ### 5. Map chapters and initialize progress
 Hand this run’s `_pages.md`, image choice, format and terminology to `chapter-split`. Require `chapters.json`, split pages and regenerated navigation; resolve critical issues before creating the tracker.
+
+Then choose the start button (usually character creation), one line on what each book or section is for, and six to eight pages that players look up during play, such as basic moves, conditions, equipment or opponents. Regenerate the home page; the user can change the choice later.
+```bash
+uv run python scripts/style_decisions.py set-home \
+  --start "創造角色|/<route>/" \
+  --section "<slug>:<一句說明>" \
+  --common "<標題>|/<route>/|<說明>"
+uv run python scripts/generate_nav.py
+```
 ```bash
 uv run python scripts/init_create_progress.py --force
 ```

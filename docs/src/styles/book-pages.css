@@ -64,7 +64,7 @@ td > span.book-page {
 }
 
 .book-range::before {
-	content: '對應原書 p. ' attr(data-pages);
+	content: '對應' attr(data-book) ' p. ' attr(data-pages);
 }
 
 .book-range button,
@@ -100,7 +100,18 @@ td > span.book-page {
 	box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
 }
 
+.book-now span {
+	white-space: nowrap;
+}
+
+.book-now .book-name {
+	margin-inline-end: -0.3rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .book-now button {
+	flex: none;
 	padding-inline-start: 0.6rem;
 	border-inline-start: 1px solid currentColor;
 	font-size: 0.8rem;
@@ -115,6 +126,17 @@ td > span.book-page {
 		z-index: 20;
 		padding: 0.25rem 0.7rem;
 		box-shadow: none;
+	}
+}
+
+/* A phone has room for the name of the book, but not for the button too; the one under the title stays. */
+@media (max-width: 40rem) {
+	.book-now {
+		max-width: calc(100vw - 9.5rem);
+	}
+
+	.book-now button {
+		display: none;
 	}
 }
 

@@ -194,3 +194,29 @@ def test_whole_site_link_check(tmp_path: Path, capsys: pytest.CaptureFixture[str
     out = capsys.readouterr().out
     assert "找不到錨點 /books/demo/rules/#p9" in out and "連結少了 /books/demo：/rules/" in out
     assert "找不到頁面 /books/demo/none/" in out and "找不到錨點 #nope" in out and "4 個壞連結" in out
+
+
+def test_two_books_in_one_chapter_have_their_own_names_and_numbers(tmp_path: Path) -> None:
+    config = {"chapters": {"starter": {"title": "新手套組", "files": {
+        "players": {"title": "玩家", "page_offset": 10, "book_name": "玩家手冊", "files": {"rules": {"pages": [11, 13]}}},
+        "gm": {"title": "主持人", "page_offset": 9, "book_name": "主持人手冊", "files": {"rules": {"pages": [11, 13]}}},
+    }}}}
+    root = project(tmp_path, config)
+    (root / "data/page-turns.json").write_text(json.dumps({"starter/players/rules": TURNS, "starter/gm/rules": TURNS}))
+    for key in ("starter/players/rules", "starter/gm/rules"):
+        for folder, text in ((DOCS, TRANSLATED), ("data/source", SOURCE)):
+            (root / folder / key).parent.mkdir(parents=True, exist_ok=True)
+            (root / folder / f"{key}.md").write_text(text, encoding="utf-8")
+    marks, remarks = page_marks.build(root)
+    assert remarks == []
+    assert marks["_books"] == {"starter/players": "玩家手冊", "starter/gm": "主持人手冊"}
+    assert [marks[f"starter/{book}/rules"][0] for book in ("players", "gm")] == [[1], [2]]
+
+
+def test_a_nameless_chapter_among_several_books_is_reported(tmp_path: Path) -> None:
+    config = {"page_offset": 10, "chapters": {
+        "rules": {"title": "規則", "source": "a.md"}, "magic": {"title": "魔法", "source": "a.md"},
+        "monsters": {"title": "怪物", "source": "b.md"},
+    }}
+    _, remarks = page_marks.build(project(tmp_path, config))
+    assert len(remarks) == 1 and "rules" in remarks[0] and "book_name" in remarks[0]

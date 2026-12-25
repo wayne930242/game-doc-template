@@ -11,6 +11,7 @@ dependencies = [
     "numpy>=2.0",
     "opencv-python-headless>=4.13.0",
     "opendataloader-pdf[hybrid]>=2.2.0",
+    "pillow>=10.0.0",
     "pymupdf>=1.24.0",
     "spacy>=3.8.11",
     "spacy-lookups-data>=1.0.5",

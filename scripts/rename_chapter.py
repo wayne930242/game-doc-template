@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import page_marks
-from generate_nav import deployment_base_path
+from generate_nav import deployment_base_path, is_generated_home, stamp_home
 from init_create_progress import chapter_id_from_path
 from split_chapters import RESERVED_SECTION_SLUGS, dump_turns
 from translation_context import ContextError, changed_sources, current_fingerprints
@@ -130,7 +130,7 @@ def rename_page_records(root: Path, prefix: str, old: str, new: str) -> int:
         records = read_json(path)
         renamed = {replace_path_prefix(key, f"{lead}{old}", f"{lead}{new}"): value for key, value in records.items()}
         if names := renamed.get("_books"):
-            renamed["_books"] = {(new if slug == old else slug): name for slug, name in names.items()}
+            renamed["_books"] = {replace_path_prefix(folder, old, new): name for folder, name in names.items()}
         if renamed != records:
             path.write_text(dump(renamed), encoding="utf-8")
             count += sum(key not in records for key in renamed)
@@ -152,10 +152,29 @@ def rewrite_links(docs_dir: Path, old: str, new: str, base_path: str) -> tuple[i
         text = path.read_text(encoding="utf-8")
         new_text, count = pattern.subn(lambda match: f"{match['lead']}{match['base']}/{new}", text)
         if count:
+            if path.name == "index.mdx" and is_generated_home(text):
+                new_text = stamp_home(new_text)
             path.write_text(new_text, encoding="utf-8")
             files_changed += 1
             links += count
     return files_changed, links
+
+
+def rename_home_links(root: Path, old: str, new: str) -> int:
+    """Rename the slug in the home page settings, which generate_nav.py reads."""
+    path = root / STYLE_FILE
+    style = read_json(path) if path.is_file() else {}
+    home = style.get("home", {})
+    pattern = re.compile(rf"^/((?:bilingual/)?){re.escape(old)}(?=[/#]|$)")
+    pages = [page for page in [home.get("start"), *home.get("common", [])] if page and pattern.match(page["link"])]
+    for page in pages:
+        page["link"] = pattern.sub(rf"/\g<1>{new}", page["link"])
+    blurbs = home.get("sections", {})
+    if old in blurbs:
+        home["sections"] = {(new if slug == old else slug): text for slug, text in blurbs.items()}
+    if pages or old in blurbs:
+        write_json(path, style)
+    return len(pages) + (old in blurbs)
 
 
 def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
@@ -205,6 +224,8 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
         write_json(context_path, context)
 
     counts["page_records"] = rename_page_records(root, prefix, old, new)
+
+    counts["home_links"] = rename_home_links(root, old, new)
 
     style_path = root / STYLE_FILE
     base_path = deployment_base_path(read_json(style_path)) if style_path.is_file() else ""

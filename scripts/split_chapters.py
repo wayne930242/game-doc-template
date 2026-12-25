@@ -42,6 +42,9 @@
         }
     }
 }
+
+一頁裡有幾個單元開始時，後面的檔案用 starts_at 寫明從哪個標題開始，前一個檔案會自動停在那裡：
+    "initiative": {"title": "先攻", "pages": [30, 32], "starts_at": "Initiative"}
 """
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
@@ -62,7 +65,7 @@ from _image_analysis import (
     is_background_candidate,
 )
 from _source_pages import DOCS_DIR, beginnings, is_translated
-from _markdown_utils import clean_content, count_page_text_tokens, yaml_safe
+from _markdown_utils import clean_content, count_page_text_tokens, iter_leaves, yaml_safe
 from _layout_cleanup import (
     chapter_fragment_classes,
     annotate_d66_pair_headings,
@@ -473,6 +476,56 @@ def build_image_markdown(image: dict, target_path: Path, markdown_path: Path) ->
     return f"![{alt_text}]({relative_path})"
 
 
+def _letters(line: str) -> str:
+    return "".join(char for char in line if char.isalnum()).casefold()
+
+
+def find_start(text: str, starts_at: str) -> int | None:
+    """Line number of a heading (or else the first line) that reads like starts_at."""
+    wanted = _letters(starts_at)
+    lines = text.split("\n")
+    same = [number for number, line in enumerate(lines) if wanted and _letters(line) == wanted]
+    return next((number for number in same if lines[number].startswith("#")), same[0] if same else None)
+
+
+def cut_page(
+    text: str, starts_at: str | None, others: list[str | None], *, stop: bool = True, where: str = ""
+) -> tuple[str, bool]:
+    """The part of a page that belongs to one chapter file when several begin on it, and whether it is the first part.
+
+    It runs from starts_at (or the top of the page) to the nearest later start of another file, or to the end of
+    the page without `stop`, for a file that goes on to the next page. When no file
+    covers the top of the page, what stands there goes to the first one, so nothing is lost.
+
+    Raises:
+        ValueError: a start is not on the page.
+    """
+    lines = text.split("\n")
+    positions = {}
+    for start in {start for start in [starts_at, *others] if start}:
+        if (line := find_start(text, start)) is None:
+            headings = "、".join(line.lstrip("# ") for line in lines if line.startswith("#")) or "沒有標題"
+            raise ValueError(f"{where}找不到 starts_at「{start}」；這一頁的標題：{headings}")
+        positions[start] = line
+    begin = positions[starts_at] if starts_at else -1
+    end = min((line for line in positions.values() if stop and line > begin), default=len(lines))
+    first = not starts_at or (None not in others and begin == min(positions.values()))
+    return "\n".join(lines[0 if first else begin:end]).strip(), first
+
+
+def page_starts(config: dict) -> dict[str, dict[int, list[str | None]]]:
+    """What begins on each PDF page, by source: the starts_at of every file, None when a file covers the page top."""
+    found: dict[str, dict[int, list[str | None]]] = defaultdict(lambda: defaultdict(list))
+    for name, section in config["chapters"].items():
+        source = section.get("source", config.get("source", ""))
+        for _, leaf in iter_leaves(normalize_files(section.get("files", {}))):
+            first, last = leaf["pages"]
+            found[source][first].append(leaf.get("starts_at"))
+            for page in range(first + 1, last + 1):
+                found[source][page].append(None)
+    return found
+
+
 def build_section_content(
     pages: dict[int, str],
     start: int,
@@ -486,8 +539,15 @@ def build_section_content(
     dropped_images: set[str] | None = None,
     turns: list | None = None,
     write: bool = True,
+    *,
+    starts_at: str | None = None,
+    starts: dict[int, list[str | None]] | None = None,
 ) -> tuple[str, int]:
-    """組合章節內容與對應圖片。turns 會收到每一頁文字的開頭；write=False 時不複製圖片。"""
+    """組合章節內容與對應圖片。turns 會收到每一頁文字的開頭；write=False 時不複製圖片。
+
+    starts_at 是第一頁裡這個檔案開始的標題；starts 是各頁裡所有檔案開始的標題，最後一頁只取到下一個檔案為止。
+    幾個檔案共用一頁時，圖片放在從頁首接下來的那個檔案。
+    """
     parts = []
     copied_count = 0
     dropped_images = dropped_images or set()
@@ -497,10 +557,17 @@ def build_section_content(
             continue
 
         page_content = strip_page_furniture(strip_chapter_cover(clean_content(pages[page_num], clean_patterns)))
-        if turns is not None and (starts := beginnings(page_content)):
-            turns.append([page_num, starts])
-        images = [image for image in page_images.get(page_num, [])
-                  if image["filename"] not in dropped_images]
+        begin = starts_at if page_num == start else None
+        others = (starts or {}).get(page_num, [])
+        first_part = True
+        if begin or any(others):
+            page_content, first_part = cut_page(
+                page_content, begin, others, stop=page_num == end, where=f"PDF 第 {page_num} 頁"
+            )
+        if turns is not None and (first_lines := beginnings(page_content)):
+            turns.append([page_num, first_lines])
+        images = [] if not first_part else [image for image in page_images.get(page_num, [])
+                                   if image["filename"] not in dropped_images]
         image_lines = []
         for image in images:
             if not write:
@@ -556,6 +623,7 @@ def process_files(
     turns: dict[str, list] | None = None,
     write: bool = True,
     overwrite_translated: bool = False,
+    starts: dict[int, list[str | None]] | None = None,
 ) -> tuple[int, int]:
     """Recursively process files dict. Returns (total_files, total_images).
 
@@ -580,7 +648,7 @@ def process_files(
             section_content, image_count = build_section_content(
                 pages, start_page, end_page, clean_patterns,
                 page_images, output_path, project_root, assets_dir, source_slug, set(dropped),
-                page_turns, not keep,
+                page_turns, not keep, starts_at=entry.get("starts_at"), starts=starts,
             )
             if turns is not None and DOCS_DIR in output_path.as_posix():
                 turns[output_path.with_suffix("").as_posix().split(DOCS_DIR, 1)[1]] = page_turns
@@ -610,7 +678,7 @@ def process_files(
             sub_files, sub_images = process_files(
                 entry["files"], sub_dir, pages, clean_patterns,
                 page_images, project_root, assets_dir, source_slug, manifest_images, image_dir,
-                turns=turns, write=write, overwrite_translated=overwrite_translated,
+                turns=turns, write=write, overwrite_translated=overwrite_translated, starts=starts,
             )
             total_files += sub_files
             total_images += sub_images
@@ -660,6 +728,7 @@ def split_chapters(
     total_files = 0
     total_images = 0
     turns: dict[str, list] = {}
+    starts = page_starts(config)
 
     for section_name, section_config in config["chapters"].items():
         if only and section_name not in only:
@@ -715,6 +784,7 @@ def split_chapters(
             page_images, project_root, assets_dir, source_slug,
             manifest_images, manifest_path.parent if manifest_path else None,
             turns=turns, write=not turns_only, overwrite_translated=overwrite_translated,
+            starts=starts.get(ch_config["source"]),
         )
         total_files += sec_files
         total_images += sec_images

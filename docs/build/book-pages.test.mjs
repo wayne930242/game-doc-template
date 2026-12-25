@@ -7,7 +7,7 @@ import remarkDirective from 'remark-directive';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import { bookPagesScript, lift, plain, remarkFindBookPages, remarkMarkBookPages, resolveMarks } from './book-pages.mjs';
+import { bookName, bookPagesScript, lift, plain, remarkFindBookPages, remarkMarkBookPages, resolveMarks } from './book-pages.mjs';
 import pages from './book-pages.json' with { type: 'json' };
 
 const DOCS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/content/docs');
@@ -82,4 +82,12 @@ test('puts the mark inside list items and table rows', () => {
 test('the browser script is valid and stands alone', () => {
 	assert.doesNotThrow(() => new Function(bookPagesScript));
 	assert.doesNotMatch(bookPagesScript, /<\/script/);
+});
+
+test('names the book by the nearest folder, so a site with several books never says only 原書', () => {
+	const books = { starter: '主持人手冊', 'starter/players': '玩家手冊', core: '《核心規則》第二版' };
+	assert.equal(bookName('starter/players/rules', books), '《玩家手冊》');
+	assert.equal(bookName('starter/shark-tank', books), '《主持人手冊》');
+	assert.equal(bookName('bilingual/core/index', books), '《核心規則》第二版');
+	assert.equal(bookName('starters/rules', books), undefined);
 });

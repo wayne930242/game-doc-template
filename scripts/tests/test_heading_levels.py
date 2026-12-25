@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 import heading_levels
-from heading_levels import normalize_headings, restore_headings
+from heading_levels import is_level_gap, normalize_headings, restore_headings
 
 
 def page(*body: str, title: str = "動物夥伴") -> str:
@@ -42,6 +42,20 @@ def test_skipped_levels_are_closed_and_siblings_stay_level() -> None:
     lines = normalize_headings(source).split("\n")
     assert [line.split(" ")[0] for line in lines if line.startswith("#")] == ["##", "###", "####", "##", "###"]
     assert restore_headings("\n".join(lines)) == source
+
+
+def test_small_headings_before_the_first_larger_one_stay_smaller() -> None:
+    source = page("#### 引言", "### 規則", "#### 例外", "## 戰鬥", "#### 突襲", "### 先攻", title="第三章")
+    lines = normalize_headings(source).split("\n")
+    marks = [line.split(" ")[0] for line in lines if line.startswith("#")]
+    assert marks == ["####", "###", "####", "##", "####", "###"]
+    levels = [len(mark) for mark in marks]
+    assert not any(is_level_gap(levels, at) for at in range(len(levels)))
+
+
+@pytest.mark.parametrize(("levels", "gaps"), [([2, 4, 2], [1]), ([3, 2], []), ([4, 2], [0]), ([2, 4, 3], []), ([3, 3], [0])])
+def test_gaps(levels: list[int], gaps: list[int]) -> None:
+    assert [at for at in range(len(levels)) if is_level_gap(levels, at)] == gaps
 
 
 def test_single_opening_h1_does_not_push_its_sections_down() -> None:

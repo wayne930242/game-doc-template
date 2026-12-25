@@ -51,17 +51,19 @@ tesseract --list-langs
 
 ## 腳本清單
 
-以下依用途分類列出 `scripts/` 下全部 52 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
+以下依用途分類列出 `scripts/` 下全部 54 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
 
 ### 提取與章節
 
 | 腳本 | 用途 |
 | --- | --- |
 | `extract_pdf.py` | PDF／EPUB／圖片來源轉 Markdown，支援文字提取、OCR、opendataloader、圖片提取 |
-| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案，並在 `data/page-turns.json` 記下每頁原書的開頭；已翻譯的頁面預設保留（`--overwrite-translated` 才覆寫），`--only <slug>` 只拆指定章節，`--turns-only` 只更新頁碼紀錄 |
+| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案，並在 `data/page-turns.json` 記下每頁原書的開頭；已翻譯的頁面預設保留（`--overwrite-translated` 才覆寫），一頁裡有幾個單元開始時用 `starts_at` 指定從哪個標題切開；`--only <slug>` 只拆指定章節，`--turns-only` 只更新頁碼紀錄 |
 | `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json`；`--add-to chapters.json` 把新書加進使用中的設定，既有內容不變 |
-| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx` 並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；`chapters.json` 最上層的 `sidebar_links`（`label`、`link`）會加在側邊欄最後，供角色卡等不屬於章節的頁面使用 |
-| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始，寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
+| `pdf_contents.py` | 列出 PDF 書籤裡的目錄（層級、標題、PDF 頁碼），供切章時照原書目錄分頁 |
+| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx`（封面架、遊戲時常查、工具）並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；手動改過的首頁會保留不動，`--home` 才重新產生。`chapters.json` 最上層的 `sidebar_links`（`label`、`link`、`description`）供角色卡等工具頁使用，排在側邊欄最後與首頁的「工具」 |
+| `make_cover.py` | 把 PDF 封面存成首頁書架的圖 `docs/src/assets/covers/<slug>.webp`，並移除頁緣的購買者資訊 |
+| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始與所屬書名（多本書時），寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
 | `link_page_refs.py` | 把「第 60 頁」「第 207 頁的「隱形」」變成站內連結（需要頁碼標記與最新的建置結果） |
 | `check_site_links.py` | 檢查 `docs/dist` 整站的站內連結與錨點，有壞連結時 exit 1 |
 | `export_site.py` | 以 `deployment.base_path` 建置網站，匯出靜態輸出與 `book.json` 供 blog 併入 `/books/<slug>/`；`--archive` 另產生 release 封存檔 |
@@ -147,7 +149,7 @@ uv run python scripts/clean_sample_data.py --yes
 
 - 清空 `data/markdown/*`（保留 `.gitkeep`）
 - 清空 `docs/src/content/docs/**/*.md`、`*.mdx`，並移除清空後留下的空目錄
-- 移除範例圖片：`docs/public/bg.jpg`、`docs/public/og-image.jpg`、`docs/src/assets/hero.jpg`
+- 移除範例圖片：`docs/public/bg.jpg`、`docs/public/og-image.jpg`、`docs/src/assets/hero.jpg`、`docs/src/assets/covers/`
 - 重置 `glossary.json`（僅保留 `_meta.description`，`updated` 清空）
 - 重置 `chapters.json` 為佔位章節設定
 - 重置 `style-decisions.json`（僅保留 `_meta.description`，`updated` 清空）

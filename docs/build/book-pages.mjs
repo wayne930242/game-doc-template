@@ -4,7 +4,8 @@
 // pages in the order the text meets them. Each entry is [page, start of the first line on it]; the
 // first entry has no text because it covers the top of the file. A third value N means the Nth later
 // line that starts that way. Keying by text instead of line number lets the content change freely.
-// `_books` names the book of a top-level chapter when the site holds several. An empty file shows nothing.
+// `_books` names the books when the site holds several, by the folder each one is in: 「starter-set」, or
+// 「starter-set/players」 when two books share a top-level chapter. An empty file shows nothing.
 //
 // remarkFindBookPages must run before any plugin that rebuilds parts of the page (stat blocks, cards), while every line is still where the file has it. remarkMarkBookPages runs after them.
 // The numbers are drawn by CSS (src/styles/book-pages.css), which keeps them out of the search index,
@@ -21,7 +22,13 @@ const pageKey = (file) =>
 		.replace(/\.mdx?$/, '');
 
 /** The book a page belongs to, when the site holds several. */
-const bookName = (key) => pages._books?.[key.replace(/^bilingual\//, '').split('/')[0]];
+export function bookName(key, books = pages._books ?? {}) {
+	const at = `${key.replace(/^bilingual\//, '')}/`;
+	const folder = Object.keys(books)
+		.filter((start) => at.startsWith(`${start}/`))
+		.sort((a, b) => b.length - a.length)[0];
+	return folder && (/《/.test(books[folder]) ? books[folder] : `《${books[folder]}》`);
+}
 
 /** Only the letters and digits of a line, so new links, bold or punctuation do not matter. A heading keeps one #. Same as plain() in scripts/_source_pages.py. */
 export const plain = (line) =>
@@ -89,9 +96,9 @@ export function remarkFindBookPages() {
 	};
 }
 
-function mark(tag, page, used) {
+function mark(tag, page, used, book = '原書') {
 	const id = `p${page}`;
-	const properties = { className: ['book-page'], role: 'doc-pagebreak', ariaLabel: `原書第 ${page} 頁`, dataPage: String(page) };
+	const properties = { className: ['book-page'], role: 'doc-pagebreak', ariaLabel: `${book}第 ${page} 頁`, dataPage: String(page) };
 	// A page comes up twice where the site puts text in another order than the book. The link goes to the first.
 	if (!used.has(id)) properties.id = id;
 	used.add(id);
@@ -109,8 +116,8 @@ export function remarkMarkBookPages() {
 				if (node.bookPage) {
 					// Nothing may stand between two list items or two table rows, so the mark goes inside.
 					const inside = { listItem: node.children?.find((child) => child.type === 'paragraph'), tableRow: node.children?.[0] }[node.type];
-					if (inside) inside.children.unshift(mark('span', node.bookPage, used));
-					else before.push(mark('div', node.bookPage, used));
+					if (inside) inside.children.unshift(mark('span', node.bookPage, used, file.data.bookName));
+					else before.push(mark('div', node.bookPage, used, file.data.bookName));
 				}
 				if (node.children) visit(node);
 				return [...before, node];
@@ -119,7 +126,7 @@ export function remarkMarkBookPages() {
 		const [first, last] = [Math.min(...numbers), Math.max(...numbers)];
 		root.children.unshift({
 			type: 'bookPageRange',
-			data: { hName: 'div', hProperties: { className: ['book-range'], dataPages: first === last ? `${first}` : `${first}–${last}`, dataBook: file.data.bookName } },
+			data: { hName: 'div', hProperties: { className: ['book-range'], dataPages: first === last ? `${first}` : `${first}–${last}`, dataBook: file.data.bookName ?? '原書' } },
 			children: [],
 		});
 	};
@@ -154,9 +161,11 @@ function client() {
 		const book = document.querySelector('.book-range')?.dataset.book ?? '原書';
 		const now = document.createElement('div');
 		now.className = 'book-now';
-		const number = document.createElement('span');
+		const [name, number] = [document.createElement('span'), document.createElement('span')];
+		name.className = 'book-name';
+		name.textContent = book;
 		const buttons = [toggle(), toggle()];
-		now.append(number, buttons[0]);
+		now.append(name, number, buttons[0]);
 		document.body.append(now);
 		document.querySelector('.book-range')?.append(buttons[1]);
 		const label = () => {
@@ -165,7 +174,7 @@ function client() {
 		const update = () => {
 			let current = marks[0];
 			for (const mark of marks) if (mark.getBoundingClientRect().top < innerHeight * 0.4) current = mark;
-			number.textContent = `${book} p. ${current.dataset.page}`;
+			number.textContent = `p. ${current.dataset.page}`;
 		};
 		let waiting = false;
 		const later = () => {

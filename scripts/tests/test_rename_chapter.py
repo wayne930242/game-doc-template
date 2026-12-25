@@ -141,3 +141,15 @@ def test_renames_kept_sources_and_page_records(tmp_path):
     assert (tmp_path / "data/source/book-index/index.md").is_file()
     assert list(json.loads((tmp_path / "data/page-turns.json").read_text(encoding="utf-8"))) == ["book-index/index", "rules/index"]
     assert json.loads((tmp_path / "docs/build/book-pages.json").read_text(encoding="utf-8")) == {"_books": {"book-index": "附冊"}, "book-index/index": [[1]]}
+
+
+def test_home_page_settings_follow(tmp_path):
+    make_project(tmp_path)
+    path = tmp_path / "style-decisions.json"
+    style = json.loads(path.read_text(encoding="utf-8"))
+    style["home"] = {"common": [{"title": "索引", "link": "/index/terms/"}, {"title": "別頁", "link": "/indexed/"}], "sections": {"index": "查詢"}}
+    path.write_text(json.dumps(style, ensure_ascii=False), encoding="utf-8")
+    assert main(["--from", "index", "--to", "book-index"], project_root=tmp_path) == 0
+    home = json.loads(path.read_text(encoding="utf-8"))["home"]
+    assert [page["link"] for page in home["common"]] == ["/book-index/terms/", "/indexed/"]
+    assert home["sections"] == {"book-index": "查詢"}
