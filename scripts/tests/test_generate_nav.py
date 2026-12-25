@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import generate_nav as gn
@@ -541,3 +543,69 @@ class TestUpdateAstroSiteBase:
         assert result.count("site:") == 1
         assert "https://books.example" in result
         assert "\tbase: '/my-repo',\n" in result
+
+
+class TestHomePage:
+    CHAPTERS = {
+        "core": {"title": "核心規則", "order": 1, "files": {"index": {"order": 0, "description": "所有規則", "pages": [1, 2]}}},
+        "gm": {"title": "主持人指南", "order": 2, "files": {"index": {"order": 0, "description": "主持建議", "pages": [1, 2]}}},
+        "extras": {"title": "附錄", "order": 3, "files": {"index": {"order": 0, "description": "表格", "pages": [3, 4]}}},
+    }
+    STYLE = {
+        "home": {
+            "start": {"title": "創造角色", "link": "/core/characters/"},
+            "common": [{"title": "動作", "link": "/core/moves/", "description": "擲骰與“結果”"}],
+            "sections": {"core": "玩家要看的 {一切}"},
+        }
+    }
+    LINKS = [{"label": "填寫角色卡", "link": "/character-sheet/", "description": "可以列印"}]
+
+    def project(self, root):
+        for name, data in {"chapters.json": {"chapters": self.CHAPTERS, "sidebar_links": self.LINKS}, "style-decisions.json": self.STYLE}.items():
+            (root / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        covers = root / "docs/src/assets/covers"
+        covers.mkdir(parents=True)
+        for name in ("core.webp", "gm.png"):
+            (covers / name).write_bytes(b"x")
+        (root / "docs/astro.config.mjs").write_text(COLLAPSED_CONFIG, encoding="utf-8")
+        gn.regenerate(root)
+        return root / "docs/src/content/docs/index.mdx"
+
+    def test_shelf_then_other_sections_then_common_pages_then_tools(self, tmp_path):
+        text = self.project(tmp_path).read_text(encoding="utf-8")
+        assert "import cover1 from '../../assets/covers/core.webp';\nimport cover2 from '../../assets/covers/gm.png';" in text
+        assert '<a href="/core/"><Image src={cover1} alt="" /><strong>核心規則</strong><small>玩家要看的 &#123;一切}</small></a>' in text
+        assert [line for line in text.splitlines() if line.startswith("## ")][:5] == ["## 內容簡介", "## 書籍", "## 其他內容", "## 遊戲時常查", "## 工具"]
+        assert "    - text: 創造角色\n      link: /core/characters/" in text
+        assert "    - text: 填寫角色卡\n      link: /character-sheet/\n      icon: pencil" in text
+
+    def test_base_path_reaches_every_link(self):
+        style = self.STYLE | {"deployment": {"target": "blog", "base_path": "/books/demo"}}
+        text = gn.generate_index(self.CHAPTERS, style, links=self.LINKS)
+        assert 'href="/books/demo/core/moves/"' in text and 'href="/books/demo/character-sheet/"' in text
+        assert 'href="/c' not in text
+
+    def test_an_edited_page_is_kept_until_asked_for(self, tmp_path):
+        page = self.project(tmp_path)
+        generated = page.read_text(encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert page.read_text(encoding="utf-8") == generated
+
+        page.write_text(generated.replace("所有規則", "").replace("## 書籍", "## 規則與案件"), encoding="utf-8")
+        edited = page.read_text(encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert page.read_text(encoding="utf-8") == edited
+        gn.regenerate(tmp_path, rewrite_home=True)
+        assert page.read_text(encoding="utf-8") == generated
+
+    def test_the_shipped_placeholder_is_replaced(self):
+        assert gn.is_generated_home(gn.INDEX_FILE.read_text(encoding="utf-8"))
+        assert not gn.is_generated_home("---\ntitle: 我的首頁\n---\n")
+
+    def test_a_hand_built_menu_is_kept(self, tmp_path):
+        self.project(tmp_path)
+        config = tmp_path / "docs/astro.config.mjs"
+        own = "import { sidebar } from './build/sidebar.mjs';\n" + COLLAPSED_CONFIG.replace("sidebar: [],", "sidebar,")
+        config.write_text(own, encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert "sidebar," in config.read_text(encoding="utf-8")

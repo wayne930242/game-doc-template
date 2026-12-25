@@ -18,6 +18,7 @@ from markdown_it.token import Token
 import yaml
 
 from _style_decisions_lib import load_style_decisions
+from heading_levels import is_level_gap
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DOCS = Path('docs/src/content/docs')
@@ -190,8 +191,11 @@ def parse_page(path: Path, bilingual: bool) -> Page:
     for error in errors:
         add(1, 'frontmatter', 'FAIL', error)
     seen: set[tuple[int, str]] = set()
-    level, previous, quote_depth = 0, 1, 0
-    for block in MARKDOWN.parse('\n'.join(lines[offset:])):
+    level, quote_depth = 0, 0
+    blocks = MARKDOWN.parse('\n'.join(lines[offset:]))
+    levels = [int(block.tag[1:]) for block in blocks if block.type == 'heading_open']
+    headings = 0
+    for block in blocks:
         if block.tag == 'blockquote':
             quote_depth += block.nesting
         if block.type == 'heading_open':
@@ -205,13 +209,13 @@ def parse_page(path: Path, bilingual: bool) -> Page:
                                for t in block.children or [] if t.type != 'html_inline').strip()
                 if title and text == title:
                     add(first, 'title_heading', 'FAIL', f'內文標題與頁面標題相同：{text}')
-                if level > previous + 1:
-                    add(first, 'heading_skip', 'FAIL', f'標題從 H{previous} 跳到 H{level}')
+                if is_level_gap(levels, headings):
+                    add(first, 'heading_skip', 'FAIL', f'標題從 H{levels[headings - 1] if headings else 1} 跳到 H{level}')
                 if (level, text) in seen:
                     add(first, 'duplicate_heading', 'WARN', f'H{level} 標題重複：{text}')
                 seen.add((level, text))
                 add_anchor(page.anchors, text)
-                previous = level
+                headings += 1
             scan_inline(block, first, path, bilingual and quote_depth > 0, page, add)
     return page
 

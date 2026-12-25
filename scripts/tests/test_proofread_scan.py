@@ -51,7 +51,7 @@ def test_bad_frontmatter(root: Path, capsys: pytest.CaptureFixture[str], header:
 
 
 def test_headings(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    page(root, 'rules.md', '## **規則**\n#### 擲骰\n### 擲骰\n### 擲骰\n')
+    page(root, 'rules.md', '## **規則**\n#### 傷害\n## 擲骰\n## 擲骰\n')
     data = report(capsys, 1)
     assert [(f['line'], f['check'], f['severity']) for f in data['findings']] == [
         (5, 'title_heading', 'FAIL'), (6, 'heading_skip', 'FAIL'), (8, 'duplicate_heading', 'WARN'),

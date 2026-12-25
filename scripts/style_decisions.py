@@ -162,6 +162,35 @@ def cmd_set_site(args: argparse.Namespace) -> None:
     print(f"✓ 已更新網站設定: {args.style}")
 
 
+def parse_home_page(value: str) -> dict[str, str]:
+    """標題|/路徑/|說明; the description may be left out."""
+    parts = [part.strip() for part in value.split("|", 2)]
+    if len(parts) < 2 or not parts[0] or not parts[1].startswith("/"):
+        raise argparse.ArgumentTypeError(f"格式是「標題|/路徑/|說明」：{value}")
+    return dict(zip(("title", "link", "description"), parts))
+
+
+def parse_home_section(value: str) -> tuple[str, str]:
+    slug, _, blurb = value.partition(":")
+    if not slug.strip() or not blurb.strip():
+        raise argparse.ArgumentTypeError(f"格式是「slug:一句說明」：{value}")
+    return slug.strip(), blurb.strip()
+
+
+def cmd_set_home(args: argparse.Namespace) -> None:
+    patch: dict[str, Any] = {"home": {}}
+    if args.start:
+        patch["home"]["start"] = args.start
+    if args.common:
+        patch["home"]["common"] = args.common
+    if args.section:
+        patch["home"]["sections"] = dict(args.section)
+    if not patch["home"]:
+        raise SystemExit("❌ set-home 至少需要一個欄位")
+    merge_and_save(args.style, args.schema, patch)
+    print(f"✓ 已更新首頁設定: {args.style}")
+
+
 def cmd_set_images(args: argparse.Namespace) -> None:
     patch: dict[str, Any] = {"images": {}}
     for key in ("preserve_images", "hero", "background", "og"):
@@ -370,6 +399,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_site.add_argument("--tagline")
     p_site.add_argument("--intro")
     p_site.set_defaults(func=cmd_set_site)
+
+    p_home = sub.add_parser("set-home", help="Update what the home page lists.")
+    p_home.add_argument("--start", type=parse_home_page, metavar="標題|/路徑/", help="First button, e.g. character creation")
+    p_home.add_argument(
+        "--common", action="append", type=parse_home_page, metavar="標題|/路徑/|說明",
+        help="A page players look up often. Repeat it; the list replaces the previous one",
+    )
+    p_home.add_argument(
+        "--section", action="append", type=parse_home_section, metavar="SLUG:說明",
+        help="What a book or top-level section is for, in one line. Repeatable",
+    )
+    p_home.set_defaults(func=cmd_set_home)
 
     p_images = sub.add_parser("set-images", help="Update image-related settings.")
     p_images.add_argument("--preserve-images", type=parse_bool)

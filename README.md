@@ -112,6 +112,20 @@ uv run python scripts/generate_nav.py
 
 `SITE_CONFIG` 的其他欄位（`defaultLocale`、`localeLabel`、`allowIndexing`）仍直接在 `docs/astro.config.mjs` 調整。
 
+### 首頁
+
+首頁依序是書籍封面架（沒有封面的章節改用卡片）、「遊戲時常查」、「工具」，最後是版權與製作名單。內容來自 `style-decisions.json`，改完後重新產生：
+
+```bash
+uv run python scripts/style_decisions.py set-home \
+  --start "創造角色|/core/characters/" \
+  --section "core:玩家需要的所有規則" \
+  --common "基本動作|/core/moves/|擲骰與結果"
+uv run python scripts/generate_nav.py
+```
+
+工具頁（角色卡等）列在 `chapters.json` 的 `sidebar_links`，會排在側邊欄最下面，也不會出現在規則的「上一頁／下一頁」。直接修改 `index.mdx` 也可以：手動改過的首頁不會再被覆寫，要重新產生時加上 `--home`。
+
 ### 圖片資源
 
 | 檔案       | 位置                       | 說明                        |
@@ -119,7 +133,10 @@ uv run python scripts/generate_nav.py
 | 背景圖     | `docs/public/bg.jpg`       | 1920x1080，深色低對比度為佳 |
 | 社群分享圖 | `docs/public/og-image.jpg` | 1200x630                    |
 | 首頁主圖   | `docs/src/assets/hero.jpg` | 560x560，會裁切成圓形       |
+| 書籍封面   | `docs/src/assets/covers/<頂層 slug>.webp` | 510x660，有封面的書會排進首頁書架 |
 | 網站圖示   | `docs/public/favicon.svg`  | 32x32                       |
+
+`uv run python scripts/make_cover.py data/pdfs/<name>.pdf <slug>` 可以把 PDF 第一頁存成書籍封面。
 
 書中的大圖點一下會開啟原尺寸；同一段落裡的多張圖會並排。圖說、把小圖放在文字旁等寫法見 `.agents/rules/docs-conventions.md`。
 

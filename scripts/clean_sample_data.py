@@ -20,6 +20,7 @@ SAMPLE_IMAGES = [
     PROJECT_ROOT / "docs" / "public" / "og-image.jpg",
     PROJECT_ROOT / "docs" / "src" / "assets" / "hero.jpg",
 ]
+COVERS_DIR = PROJECT_ROOT / "docs" / "src" / "assets" / "covers"
 CHAPTERS_PATH = PROJECT_ROOT / "chapters.json"
 STYLE_PATH = PROJECT_ROOT / "style-decisions.json"
 PROGRESS_GLOB_DIR = PROJECT_ROOT / "data"
@@ -123,7 +124,7 @@ def clean_docs_content(apply: bool) -> None:
 
 
 def clean_sample_images(apply: bool) -> None:
-    for path in SAMPLE_IMAGES:
+    for path in [*SAMPLE_IMAGES, COVERS_DIR]:
         if path.exists():
             remove_path(path, apply)
 

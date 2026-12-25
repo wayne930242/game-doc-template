@@ -9,7 +9,7 @@ Usage:
 `split_chapters.py` records in data/page-turns.json how the text of every PDF page begins. This script
 finds those beginnings in the source text, goes to the same place in the translation and writes down the
 printed page number there. The printed number is the PDF page minus `page_offset` in chapters.json, set for
-the whole book or per top-level chapter. Without `page_offset` nothing is marked and the site shows no numbers.
+the whole book, per top-level chapter or per group inside one. Without `page_offset` nothing is marked and the site shows no numbers.
 Run it again after text edits; translation_completion.py does so before it builds the site.
 """
 
@@ -27,6 +27,7 @@ from typing import Any, Sequence
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
 from _source_pages import DOCS_DIR, Unit, align, is_translated, plain, source_text, unit_key, units
+from split_chapters import normalize_files
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = Path("chapters.json")
@@ -34,6 +35,8 @@ TURNS = Path("data/page-turns.json")
 MARKS = Path("docs/build/book-pages.json")
 # Astro keeps rendered pages here and does not notice that the marks changed.
 RENDER_CACHES = (Path("docs/node_modules/.astro/data-store.json"), Path("docs/.astro/data-store.json"))
+
+BOOK_KEYS = ("page_offset", "book_name")
 
 Turns = list[tuple[int, list[str]]]
 
@@ -147,20 +150,48 @@ def page_entries(turns: Turns, source: str, page: str, offset: int) -> tuple[lis
     return entries, lost, guessed
 
 
-def _section(config: dict[str, Any], key: str) -> tuple[str, dict[str, Any]]:
-    slug = key.removeprefix("bilingual/").split("/")[0]
-    return slug, config.get("chapters", {}).get(slug, {})
+def book_settings(config: dict[str, Any], key: str) -> dict[str, Any]:
+    """page_offset and book_name of a content page: those of the folder nearest to it win, so that two books
+    can share a top-level chapter."""
+    settings = {name: config[name] for name in BOOK_KEYS if name in config}
+    files = config.get("chapters", {})
+    for part in key.removeprefix("bilingual/").split("/"):
+        entry = files.get(part)
+        if not isinstance(entry, dict):
+            break
+        settings |= {name: entry[name] for name in BOOK_KEYS if name in entry}
+        files = normalize_files(entry.get("files", {}))
+    return settings
+
+
+def _named_folders(files: dict[str, Any], path: str) -> dict[str, str]:
+    names = {}
+    for slug, entry in normalize_files(files).items():
+        if "files" in entry:
+            here = f"{path}/{slug}"
+            if name := entry.get("book_name"):
+                names[here] = name
+            names |= _named_folders(entry["files"], here)
+    return names
+
+
+def _sources(config: dict[str, Any]) -> Counter[str]:
+    """How many top-level chapters come from each source file."""
+    chapters = [entry for entry in config.get("chapters", {}).values() if isinstance(entry, dict)]
+    return Counter(entry.get("source", config.get("source", "")) for entry in chapters)
 
 
 def book_names(config: dict[str, Any]) -> dict[str, str]:
-    """Names shown beside the numbers when one site holds several books: `book_name`, or the section title."""
+    """Names shown beside the numbers when one site holds several books, by folder: `book_name`, or the title of
+    a top-level chapter that is the only one from its source."""
     chapters = {slug: entry for slug, entry in config.get("chapters", {}).items() if isinstance(entry, dict)}
-    sources = Counter(entry.get("source", config.get("source", "")) for entry in chapters.values())
+    sources = _sources(config)
     names = {}
     for slug, entry in chapters.items():
         alone = len(sources) > 1 and sources[entry.get("source", config.get("source", ""))] == 1
         if name := entry.get("book_name") or (entry.get("title") if alone else None):
             names[slug] = name
+        names |= _named_folders(entry.get("files", {}), slug)
     return names
 
 
@@ -172,10 +203,8 @@ def build(root: Path) -> tuple[dict[str, Any], list[str]]:
     recorded = json.loads((root / TURNS).read_text(encoding="utf-8"))
     marks: dict[str, Any] = {}
     remarks: list[str] = []
-    slugs = set()
     for key, turns in recorded.items():
-        slug, section = _section(config, key)
-        offset = section.get("page_offset", config.get("page_offset"))
+        offset = book_settings(config, key).get("page_offset")
         path = root / DOCS_DIR / f"{key}.md"
         if offset is None or not turns:
             continue
@@ -190,17 +219,20 @@ def build(root: Path) -> tuple[dict[str, Any], list[str]]:
         entries, lost, guessed = page_entries([(p, starts) for p, starts in turns], source, page, offset)
         if entries:
             marks[key] = entries
-            slugs.add(slug)
         if lost:
             remarks.append(f"{key}：原書第 {'、'.join(map(str, lost))} 頁找不到開頭，未標示")
         if guessed:
             remarks.append(f"{key}：原書第 {'、'.join(map(str, guessed))} 頁的位置是推算的，請確認")
-    names = {slug: name for slug, name in book_names(config).items() if slug in slugs}
+    pages = [key.removeprefix("bilingual/") for key in marks]
+    names = {folder: name for folder, name in book_names(config).items() if any(page.startswith(f"{folder}/") for page in pages)}
+    if len(_sources(config)) > 1 or names:
+        for slug in sorted({page.split("/")[0] for page in pages if not any(page.startswith(f"{folder}/") for folder in names)}):
+            remarks.append(f"{slug}：網站收錄多本書，但這一章沒有書名，頁面只會顯示「原書」；請在 chapters.json 設定 book_name")
     return ({"_books": names} if names else {}) | marks, remarks
 
 
 def _any_offset(config: dict[str, Any]) -> bool:
-    return "page_offset" in config or any("page_offset" in c for c in config.get("chapters", {}).values() if isinstance(c, dict))
+    return '"page_offset":' in json.dumps(config)
 
 
 def dump(marks: dict[str, Any]) -> str:

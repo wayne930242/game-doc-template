@@ -17,7 +17,7 @@ paths:
 - Every page has a Traditional Chinese `title` and `description`.
 - The sidebar order comes from the `_meta.yml` files that `split_chapters.py` writes (starlight-auto-sidebar). Add `sidebar.order` only to override that order.
 - The frontmatter `title` is the page title, so no body heading (H1 or any other level) repeats it.
-- Use H2 for sections and H3 for subsections, and never skip a level (no H2 → H4).
+- Use H2 for sections and H3 for subsections, and never skip a level (no H2 → H4). Sibling headings have the same level. One exception, taken from the book: small headings that stand before the first larger heading of a page or section keep their smaller size, so they do not look like its equals.
 - `<!-- src-heading: … -->` on a heading line, or in place of a removed heading, records the source heading. Keep these comments and the line count. After adding or changing headings in a translated `.md` page run `uv run python scripts/heading_levels.py normalize <page>`; `restore --out <dir>` writes copies with the source headings for a line-by-line comparison.
 
 ## Links, images, components
@@ -25,6 +25,7 @@ paths:
 - Internal links are absolute from the docs root (`/rules/combat/`), prefixed with `style-decisions.json.deployment.base_path` only when `deployment.target` is `blog` or `github-pages`.
 - Images live in `docs/src/assets/`, are referenced by relative path (`../../assets/image-name.jpg`), and need descriptive alt text.
 - Large images open in full size on click. Several images in one paragraph stand side by side; an *italic line* right below an image is its caption; `<div class="book-side">` around an image (blank lines inside) floats it beside the text; `<div class="no-zoom">` keeps it from opening.
+- Tool pages (character sheet, calculators) live in `docs/src/pages/` and are listed in `sidebar_links` of `chapters.json`; never link them from the sidebar by hand.
 - Printed page numbers come from `docs/build/book-pages.json`. Never type them into a page; after text edits run `uv run python scripts/page_marks.py --write`. Link to a printed page with `#p60`.
 - Asides use `:::note[標題]`, `:::tip`, `:::caution`, `:::danger`. Game examples always render as asides.
 - Import card components from `@astrojs/starlight/components`.

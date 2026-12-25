@@ -384,3 +384,24 @@ def test_page_text_engine_opendataloader_accepted_by_schema(tmp_path):
         SCHEMA_PATH,
         {"document_format": {"documents": {"Rulebook": {"page_text_engine": "opendataloader"}}}},
     )
+
+
+def test_set_home(tmp_path, monkeypatch, capsys):
+    style_path = tmp_path / "style-decisions.json"
+    monkeypatch.setattr("sys.argv", [
+        "style_decisions.py", "--style", str(style_path), "--schema", str(SCHEMA_PATH), "set-home",
+        "--start", "創造角色|/core/characters/", "--common", "動作|/core/moves/|擲骰", "--common", "裝備|/core/gear/",
+        "--section", "core:玩家要看的一切",
+    ])
+    sd.main()
+    home = json.loads(style_path.read_text(encoding="utf-8"))["home"]
+    assert home == {
+        "start": {"title": "創造角色", "link": "/core/characters/"},
+        "common": [{"title": "動作", "link": "/core/moves/", "description": "擲骰"}, {"title": "裝備", "link": "/core/gear/"}],
+        "sections": {"core": "玩家要看的一切"},
+    }
+
+
+def test_set_home_rejects_a_page_without_a_route():
+    with pytest.raises(argparse.ArgumentTypeError):
+        sd.parse_home_page("動作|core/moves")
