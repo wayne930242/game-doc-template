@@ -60,7 +60,7 @@ tesseract --list-langs
 | `extract_pdf.py` | PDF／EPUB／圖片來源轉 Markdown，支援文字提取、OCR、opendataloader、圖片提取 |
 | `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案 |
 | `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json` |
-| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx` 並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題 |
+| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx` 並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；`chapters.json` 最上層的 `sidebar_links`（`label`、`link`）會加在側邊欄最後，供角色卡等不屬於章節的頁面使用 |
 | `export_site.py` | 以 `deployment.base_path` 建置網站，匯出靜態輸出與 `book.json` 供 blog 併入 `/books/<slug>/`；`--archive` 另產生 release 封存檔 |
 | `clean_sample_data.py` | 清除範本／範例資料，供 `new-project` 自動執行或既有專案手動重置 |
 
@@ -94,7 +94,7 @@ tesseract --list-langs
 | `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容） |
 | `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡） |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
-| `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構 |
+| `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構；結構相同時再比對各區塊之間的段落數，找出漏譯或合併的段落 |
 | `heading_levels.py` | 全書譯完後整理標題層級（`normalize`），以隱藏註解保留原書標題；`restore --out <dir>` 輸出還原後的副本供逐行比對，`check` 列出尚未整理的頁面 |
 | `merge_translated_list_continuations.py` | 依英文原文位置比對，合併已翻譯 Markdown 中被誤判為清單項目的斷行續句 |
 | `merge_translated_paragraph_continuations.py` | 依英文原文位置與結構錨點比對，合併已翻譯 Markdown 中被誤斷為兩個段落的斷行續句 |

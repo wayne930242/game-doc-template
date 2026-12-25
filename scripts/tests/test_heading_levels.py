@@ -19,6 +19,14 @@ def test_first_heading_repeating_the_title_becomes_a_comment(first: str) -> None
     assert restore_headings(result) == source
 
 
+def test_title_printed_twice_in_a_row_is_removed_twice() -> None:
+    page = "---\ntitle: 戰鬥\n---\n\n# 戰鬥\n\n## 戰鬥\n\n內文\n\n## 戰鬥\n"
+    result = heading_levels.normalize_headings(page)
+    assert result.count("<!-- src-heading: ") == 2
+    assert result.endswith("內文\n\n## 戰鬥\n")  # a later section of that name stays
+    assert heading_levels.restore_headings(result) == page
+
+
 def test_heading_matching_the_title_after_its_appendix_label_is_removed() -> None:
     source = page("# 講義（Handout）", "內文", title="附錄 D：講義")
     assert "<!-- src-heading: # 講義（Handout） -->" in normalize_headings(source)

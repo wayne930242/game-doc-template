@@ -93,6 +93,13 @@ def normalize_headings(text: str) -> str:
     if _repeats_title(name, title):
         lines[first] = f"<!-- src-heading: {'#' * level} {name} -->"
         headings = headings[1:]
+        # A chapter opener and the page after it can print the same title twice in a row.
+        while headings and _repeats_title(headings[0][2], title) and not any(
+            line.strip() for line in lines[first + 1 : headings[0][0]]
+        ):
+            first, level, name = headings[0]
+            lines[first] = f"<!-- src-heading: {'#' * level} {name} -->"
+            headings = headings[1:]
     elif level == 1 and [item[1] for item in headings].count(1) == 1 and any(item[1] == 2 for item in headings):
         # The only H1 introduces the page; its H2 sections stay H2 so the page contents keep their depth.
         lines[first] = f"## {name} <!-- src-heading: h1 -->"
