@@ -52,7 +52,7 @@ node search/build/index.mjs（build script 的第二步）
 
 ## 建置與部署
 
-`docs/package.json` 的 `build` 已含後處理（`astro build && node search/build/index.mjs`），Vercel 的 `buildCommand` 走同一入口，`vercel.json` 無須修改。`astro dev` 不受影響（開發模式本就停用搜尋）。相依 `node-html-parser` 與 `pagefind` 為建置期使用，不進瀏覽器產物。
+`docs/package.json` 的 `build` 已含後處理（`astro build --force && node search/build/index.mjs`；`--force` 讓沿用快取的部署也會套用新的頁碼標記），Vercel 的 `buildCommand` 走同一入口，`vercel.json` 無須修改。`astro dev` 不受影響（開發模式本就停用搜尋）。相依 `node-html-parser` 與 `pagefind` 為建置期使用，不進瀏覽器產物。
 
 ## 驗收（verify-search）
 

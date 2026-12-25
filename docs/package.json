@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build && node search/build/index.mjs && node build/social-preview.mjs && node build/rebase-urls.mjs",
+    "build": "astro build --force && node search/build/index.mjs && node build/social-preview.mjs && node build/rebase-urls.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "test": "node --test search/**/*.test.mjs build/**/*.test.mjs",
