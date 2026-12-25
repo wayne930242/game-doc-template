@@ -84,7 +84,7 @@ def test_brief_renders_project_prompt_without_rewriting_source(tmp_path: Path) -
     chapter.write_text(source, encoding="utf-8")
     draft = tmp_path / 'draft "first".md'
     brief = tb.build_brief(tmp_path, chapter, draft)
-    assert "Translate the complete English text" in brief and "Keep every block" in brief
+    assert "Translate the complete source text" in brief and "Keep every block" in brief
     assert "CUSTOM: Return JSON:" in brief and '"uncertain"' in brief
     assert json.loads(brief.split("CUSTOM: Return JSON:")[1])["draft_path"] == str(draft.resolve())
     assert f"`````markdown\n{source}`````" in brief

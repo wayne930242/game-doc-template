@@ -9,6 +9,7 @@
 - `data/translation-progress.json` 的 `file` 與 `id`
 - `.state/*/draft-manifest.json` 與對應草稿檔
 - `data/translation-context.json` 的章節鍵與 `id`（原本指紋一致時同步更新章節指紋）
+- `data/source/` 的原文、`data/page-turns.json` 與 `docs/build/book-pages.json` 的頁碼紀錄
 - 內容中指向該章節的絕對路由連結（含或不含 deployment base path）
 
 完成後請執行 `uv run python scripts/generate_nav.py` 重建首頁與側邊欄。
@@ -27,9 +28,10 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+import page_marks
 from generate_nav import deployment_base_path
 from init_create_progress import chapter_id_from_path
-from split_chapters import RESERVED_SECTION_SLUGS
+from split_chapters import RESERVED_SECTION_SLUGS, dump_turns
 from translation_context import ContextError, changed_sources, current_fingerprints
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -115,6 +117,26 @@ def rename_context(context: dict[str, Any], old_prefix: str, new_prefix: str) ->
     return count
 
 
+def rename_page_records(root: Path, prefix: str, old: str, new: str) -> int:
+    """Rename the kept source pages and the printed page records, which are keyed below the docs root."""
+    lead = "bilingual/" if prefix.endswith("/bilingual") else ""
+    kept = root / "data/source" / lead
+    if (kept / old).is_dir():
+        (kept / old).rename(kept / new)
+    count = 0
+    for path, dump in ((root / page_marks.TURNS, dump_turns), (root / page_marks.MARKS, page_marks.dump)):
+        if not path.is_file():
+            continue
+        records = read_json(path)
+        renamed = {replace_path_prefix(key, f"{lead}{old}", f"{lead}{new}"): value for key, value in records.items()}
+        if names := renamed.get("_books"):
+            renamed["_books"] = {(new if slug == old else slug): name for slug, name in names.items()}
+        if renamed != records:
+            path.write_text(dump(renamed), encoding="utf-8")
+            count += sum(key not in records for key in renamed)
+    return count
+
+
 def route_pattern(old: str, base_path: str) -> re.Pattern[str]:
     base = f"(?:{re.escape(base_path)})?" if base_path else ""
     return re.compile(rf"""(?P<lead>\]\(|href=["'])(?P<base>{base})/{re.escape(old)}(?=[/#?)"'])""")
@@ -181,6 +203,8 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
         if context_was_current:
             context["_meta"]["chapters_fingerprint"] = current_fingerprints(root)["chapters_fingerprint"]
         write_json(context_path, context)
+
+    counts["page_records"] = rename_page_records(root, prefix, old, new)
 
     style_path = root / STYLE_FILE
     base_path = deployment_base_path(read_json(style_path)) if style_path.is_file() else ""

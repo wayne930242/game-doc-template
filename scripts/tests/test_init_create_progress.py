@@ -50,6 +50,7 @@ def test_main_refuses_overwrite_without_force(monkeypatch, tmp_path):
         chapters=Path("chapters.json"),
         output=Path("data/translation-progress.json"),
         force=False,
+        add_missing=False,
         json=False,
     )
     monkeypatch.setattr(icp, "PROJECT_ROOT", tmp_path)
@@ -77,6 +78,7 @@ def test_main_writes_progress_with_force(monkeypatch, tmp_path):
         chapters=Path("chapters.json"),
         output=Path("data/translation-progress.json"),
         force=True,
+        add_missing=False,
         json=False,
     )
     monkeypatch.setattr(icp, "PROJECT_ROOT", tmp_path)
@@ -87,3 +89,15 @@ def test_main_writes_progress_with_force(monkeypatch, tmp_path):
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["_meta"]["total_chapters"] == 1
     assert payload["chapters"][0]["status"] == "not_started"
+
+
+def test_add_missing_keeps_recorded_chapters_and_appends_new_ones():
+    progress = {
+        "_meta": {"description": "d", "total_chapters": 1, "completed": 1},
+        "chapters": [{"file": "a.md", "status": "completed", "notes": "x"}],
+    }
+    fresh = {"chapters": [{"file": "b.md", "status": "not_started"}, {"file": "a.md", "status": "not_started"}]}
+    assert icp.add_missing(progress, fresh) == 1
+    assert [(c["file"], c["status"]) for c in progress["chapters"]] == [("a.md", "completed"), ("b.md", "not_started")]
+    assert progress["_meta"]["total_chapters"] == 2 and progress["_meta"]["completed"] == 1
+    assert icp.add_missing(progress, fresh) == 0

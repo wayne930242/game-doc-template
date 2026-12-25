@@ -121,6 +121,8 @@ uv run python scripts/generate_nav.py
 | 首頁主圖   | `docs/src/assets/hero.jpg` | 560x560，會裁切成圓形       |
 | 網站圖示   | `docs/public/favicon.svg`  | 32x32                       |
 
+書中的大圖點一下會開啟原尺寸；同一段落裡的多張圖會並排。圖說、把小圖放在文字旁等寫法見 `.agents/rules/docs-conventions.md`。
+
 ### 背景圖設定
 
 預設使用純色背景。如需背景圖片：
@@ -211,7 +213,8 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
    5. `uv run python scripts/split_chapters.py --init`
    6. 編輯 `chapters.json`（設定章節與頁碼範圍；長章節優先用來源子標題或巢狀路徑切分，避免 `1`、`2`、`3` 這類無語意命名）
    7. `uv run python scripts/split_chapters.py`  
-      產出檔案到 `docs/src/content/docs/`。
+      產出檔案到 `docs/src/content/docs/`。已經翻譯的頁面會保留，不會被原文覆寫。
+   8. 想在網站上標示原書頁碼時，在 `chapters.json` 加上 `page_offset`（PDF 頁碼減去書上印的頁碼；`uv run python scripts/page_marks.py offset data/pdfs/your-rulebook.pdf` 可推算）。內文會在原書換頁處標出頁碼，右下角顯示目前頁碼，讀者可以隱藏。不設定就不顯示。
 
 4. 術語預處理
    原則：`glossary.json` 是唯一術語來源，先定義再翻譯，避免同詞多譯。  
@@ -221,10 +224,10 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 
 5. 執行翻譯（套用術語表）
    翻譯時以 `glossary.json` 優先，並保留 Markdown 結構。原理：翻譯不是逐句自由發揮，而是「內容翻譯 + 術語套版」。
-   - `translate`：首次執行會建立可重用的全文與各章摘要，之後以每波最多 3 個隔離草稿並行翻譯。各章先做程式化結構檢查，再進行一次語義審查；最後依章序寫回、更新進度並自動繼續。所有章節完成且通過一致性與完整性檢查後，自動重建導覽並產生已驗證搜尋功能的 `docs/dist/` 網站。
+   - `translate`：首次執行會建立可重用的全文與各章摘要，之後以 `scripts/wave.py` 分批翻譯（預設每波 3 章，審校時可以先開始下一波）。各章先做程式化結構檢查，再進行一次語義審查；審校修正由腳本套用，重複出現的句子統一譯法，最後依章序寫回、更新進度並自動繼續。原文保留在 `data/source/`，待確認的譯名與原書疑似錯誤整理在 `data/notes/`。所有章節完成且通過一致性與完整性檢查後，自動重建導覽並產生已驗證搜尋功能的 `docs/dist/` 網站。
 
 6. 修正頁碼參照  
-   翻譯完成後執行 `fix-ref`，把「見 12 頁」之類的列印頁碼參照轉換成內部 Markdown 連結。
+   翻譯完成後執行 `fix-ref`，把「見 12 頁」之類的列印頁碼參照轉換成內部 Markdown 連結。設定了 `page_offset` 時，大部分由 `scripts/link_page_refs.py` 自動完成；最後以 `scripts/check_site_links.py` 檢查整站連結。
 
 7. 術語校驗與完整性檢查  
    原則：翻譯後再做一次全站術語稽核，收斂不一致。  
@@ -239,6 +242,8 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 
 9. 預覽與調整樣式  
    在 `docs/` 下執行 `bun dev`，檢查頁面、目錄、連結、圖片與主題樣式。
+
+   翻譯途中或完成後要再加一本書，照 `chapter-split` 的〈Add a book midway〉進行；已有的譯文、進度與翻譯脈絡都會保留。
 
 10. 建置與部署  
     完整執行 `translate all` 時會自動重建導覽、執行 `bun run build` 並驗證搜尋索引。確認 `docs/dist/` 後部署——Public 專案優先用 GitHub Pages，需要密碼保護或私有部署則用 Vercel；也可匯出到集中放書的 host 網站。詳見〈部署〉章節。

@@ -51,16 +51,19 @@ tesseract --list-langs
 
 ## 腳本清單
 
-以下依用途分類列出 `scripts/` 下全部 31 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
+以下依用途分類列出 `scripts/` 下全部 52 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
 
 ### 提取與章節
 
 | 腳本 | 用途 |
 | --- | --- |
 | `extract_pdf.py` | PDF／EPUB／圖片來源轉 Markdown，支援文字提取、OCR、opendataloader、圖片提取 |
-| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案 |
-| `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json` |
+| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案，並在 `data/page-turns.json` 記下每頁原書的開頭；已翻譯的頁面預設保留（`--overwrite-translated` 才覆寫），`--only <slug>` 只拆指定章節，`--turns-only` 只更新頁碼紀錄 |
+| `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json`；`--add-to chapters.json` 把新書加進使用中的設定，既有內容不變 |
 | `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx` 並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；`chapters.json` 最上層的 `sidebar_links`（`label`、`link`）會加在側邊欄最後，供角色卡等不屬於章節的頁面使用 |
+| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始，寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
+| `link_page_refs.py` | 把「第 60 頁」「第 207 頁的「隱形」」變成站內連結（需要頁碼標記與最新的建置結果） |
+| `check_site_links.py` | 檢查 `docs/dist` 整站的站內連結與錨點，有壞連結時 exit 1 |
 | `export_site.py` | 以 `deployment.base_path` 建置網站，匯出靜態輸出與 `book.json` 供 blog 併入 `/books/<slug>/`；`--archive` 另產生 release 封存檔 |
 | `clean_sample_data.py` | 清除範本／範例資料，供 `new-project` 自動執行或既有專案手動重置 |
 
@@ -85,14 +88,16 @@ tesseract --list-langs
 
 | 腳本 | 用途 |
 | --- | --- |
-| `init_create_progress.py` | 依 `chapters.json` 建立 `data/translation-progress.json` |
+| `init_create_progress.py` | 依 `chapters.json` 建立 `data/translation-progress.json`；`--add-missing` 只補上新增的章節 |
 | `init_handoff_gate.py` | 一次執行 init-doc 交接前的所有守門檢查（含 `bun run build`） |
 | `progress_edit.py` | 更新翻譯進度項目；標為 `completed` 時，若 docs 未 commit 的頁面超過 10 個會提醒建立 checkpoint |
 | `project_status.py` | 印出術語、風格決策與進度摘要，供 pi extension 與 Claude SessionStart hook 注入 session |
 | `proofread_scan.py` | 出版前掃描 frontmatter、標題、站內連結與錨點、圖片、頁碼字樣、疑似未翻譯英文與刪節號；有 FAIL 時 exit 1 |
 | `progress_read.py` | 讀取並顯示翻譯進度 |
-| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容） |
-| `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡） |
+| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容，`extend` 補上中途加入的章節） |
+| `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡、已有譯法的重複句）；`--review` 產生審校 brief |
+| `wave.py` | 分批翻譯：`start` 登記草稿並產生 brief、`terms` 收集新詞、`review` 檢查結構並產生審校 brief、`finish` 套用審校修正、統一重複句、寫回並整理 `data/notes/` 的兩份清單 |
+| `recurring_lines.py` | 找出原文相同、譯法不同的句子與標題，`--write` 統一成最常用的譯法 |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
 | `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構；結構相同時再比對各區塊之間的段落數，找出漏譯或合併的段落 |
 | `heading_levels.py` | 全書譯完後整理標題層級（`normalize`），以隱藏註解保留原書標題；`restore --out <dir>` 輸出還原後的副本供逐行比對，`check` 列出尚未整理的頁面 |
@@ -102,7 +107,7 @@ tesseract --list-langs
 | `strip_artifact_headings.py` | 修復既有專案：移除提取結果、章節、譯稿與草稿中的版面裝飾標題（如 `###### iz`） |
 | `convert_web_images.py` | 修復既有專案：把瀏覽器無法顯示的提取圖片（如 `.jpx`）轉成 PNG，並更新 manifest 與 Markdown 引用 |
 | `rename_chapter.py` | 重新命名頂層章節 slug（如保留字 `index` → `book-index`），同步 `chapters.json`、進度、草稿 manifest、翻譯脈絡與內部連結 |
-| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 後印出禁用詞與結構警告 |
+| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 先把原文留在 `data/source/`，寫回後印出禁用詞與結構警告 |
 | `bilingual_prep.py` | 將來源英文 Markdown 轉換為含佔位符的雙語翻譯草稿 |
 
 **同步既有翻譯時的執行順序**：`merge_translated_paragraph_continuations.py` 與
@@ -117,6 +122,7 @@ CLI 分類，會因為裝飾符號已被轉換掉而找不到任何轉換候選�
 
 | 腳本 | 用途 |
 | --- | --- |
+| `_source_pages.py` | 保留與讀取原文頁面、對應原文與譯文的段落（內部共用庫） |
 | `_epub_lib.py` | EPUB 解析與提取工具（內部共用庫） |
 | `_image_analysis.py` | 圖片視覺指紋、背景判定與去重工具（內部共用庫） |
 | `_layout_lib.py` | PDF 版面偵測（單／雙欄）與文字品質探測工具（內部共用庫） |

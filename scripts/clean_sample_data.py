@@ -25,6 +25,7 @@ STYLE_PATH = PROJECT_ROOT / "style-decisions.json"
 PROGRESS_GLOB_DIR = PROJECT_ROOT / "data"
 ASTRO_CONFIG = PROJECT_ROOT / "docs" / "astro.config.mjs"
 INDEX_MDX = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "index.mdx"
+BOOK_PAGES = PROJECT_ROOT / "docs" / "build" / "book-pages.json"
 PLANS_DIR = PROJECT_ROOT / "plans"
 # Generated docs content that a reset must remove. `_meta.yml` is written by
 # split_chapters.write_meta_yml and consumed by starlight-auto-sidebar: leaving
@@ -202,6 +203,17 @@ def remove_progress_files(apply: bool) -> None:
         remove_path(context_path, apply)
 
 
+def clean_page_records(apply: bool) -> None:
+    """Remove the kept source text, the notes for the user and the printed page numbers."""
+    for path in (PROGRESS_GLOB_DIR / "source", PROGRESS_GLOB_DIR / "notes", PROGRESS_GLOB_DIR / "page-turns.json"):
+        if path.exists():
+            remove_path(path, apply)
+    if BOOK_PAGES.exists():
+        print(f"reset book pages: {BOOK_PAGES.relative_to(PROJECT_ROOT)}")
+        if apply:
+            BOOK_PAGES.write_text("{}\n", encoding="utf-8")
+
+
 def reset_astro_config(apply: bool) -> None:
     if not ASTRO_CONFIG.exists():
         return
@@ -252,6 +264,7 @@ def main() -> None:
     reset_chapters(apply)
     reset_style_decisions(apply)
     remove_progress_files(apply)
+    clean_page_records(apply)
     reset_astro_config(apply)
     write_placeholder_index(apply)
     remove_plans_dir(apply)

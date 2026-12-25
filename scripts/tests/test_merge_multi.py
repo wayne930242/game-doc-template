@@ -144,3 +144,23 @@ class TestMergeMultiCLI:
         merged = json.loads(out.read_text(encoding="utf-8"))
         assert "core" in merged["chapters"]
         assert "exp" in merged["chapters"]
+
+
+def test_add_to_keeps_the_map_in_use(tmp_path: Path, monkeypatch, capsys):
+    import merge_multi
+
+    current = {"source": "core.md", "page_offset": 2, "chapters": {"rules": {"title": "規則", "files": {"index": {"title": "規則總覽", "pages": [1, 2]}}}}}
+    addition = {"slug": "atlas", "title": "地圖集", "source": "atlas.md", "page_offset": 4, "book_name": "地圖集", "chapters": {"index": {"title": "Atlas", "pages": [1, 3]}}}
+    (tmp_path / "chapters.json").write_text(json.dumps(current), encoding="utf-8")
+    (tmp_path / "chapters_atlas.json").write_text(json.dumps(addition), encoding="utf-8")
+    args = ["merge_multi.py", str(tmp_path / "chapters_atlas.json"), "--add-to", str(tmp_path / "chapters.json")]
+    monkeypatch.setattr("sys.argv", args)
+    merge_multi.main()
+    result = json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8"))
+    assert result | {"chapters": {"rules": result["chapters"]["rules"]}} == current
+    atlas = result["chapters"]["atlas"]
+    assert (atlas["source"], atlas["page_offset"], atlas["book_name"]) == ("atlas.md", 4, "地圖集")
+
+    with pytest.raises(SystemExit):  # a second run must not replace the section
+        merge_multi.main()
+    assert json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8")) == result

@@ -603,7 +603,7 @@ class TestMainSideEffects:
 
         loaded: list[Path] = []
         monkeypatch.setattr(sc, "load_config", lambda path: loaded.append(path) or {"chapters": {}})
-        monkeypatch.setattr(sc, "split_chapters", lambda config, project_root: None)
+        monkeypatch.setattr(sc, "split_chapters", lambda config, project_root, **options: None)
 
         main()
 

@@ -3,6 +3,8 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import starlightAutoSidebar from 'starlight-auto-sidebar';
+import { bookImagesScript } from './build/book-images.mjs';
+import { bookPagesScript, remarkFindBookPages, remarkMarkBookPages } from './build/book-pages.mjs';
 
 // ============================================
 // 遊戲文件設定
@@ -26,7 +28,8 @@ export default defineConfig({
 	markdown: {
 		smartypants: false,
 		// 粗體、斜體緊鄰中文標點時也能正確顯示，例如 **重點。**接著寫
-		remarkPlugins: [remarkCjkFriendly],
+		// 原書頁碼：會重組頁面的外掛請放在 remarkFindBookPages 與 remarkMarkBookPages 之間
+		remarkPlugins: [remarkCjkFriendly, remarkFindBookPages, remarkMarkBookPages],
 	},
 	integrations: [
 		starlight({
@@ -45,6 +48,10 @@ export default defineConfig({
 					tag: 'link',
 					attrs: { rel: 'expect', href: '#sidebar-ready', blocking: 'render' },
 				},
+				// 原書頁碼：右下角的目前頁碼與隱藏按鈕（build/book-pages.json 沒有資料時不顯示）
+				{ tag: 'script', content: bookPagesScript },
+				// 點圖片看原尺寸
+				{ tag: 'script', content: bookImagesScript },
 			],
 			defaultLocale: 'root',
 			locales: {
@@ -57,7 +64,7 @@ export default defineConfig({
 			sidebar: [],
 			components: { Sidebar: './src/components/Sidebar.astro' },
 			plugins: [starlightAutoSidebar()],
-			customCss: ['./src/styles/custom.css'],
+			customCss: ['./src/styles/custom.css', './src/styles/book-pages.css', './src/styles/book-images.css'],
 		}),
 	],
 });

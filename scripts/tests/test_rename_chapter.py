@@ -128,3 +128,16 @@ def test_rejects_reserved_or_existing_target(tmp_path, capsys):
     assert main(["--from", "missing", "--to", "book-index"], project_root=tmp_path) == 1
     assert (tmp_path / DOCS / "index/index.md").exists()
     assert "保留字" in capsys.readouterr().err
+
+
+def test_renames_kept_sources_and_page_records(tmp_path):
+    make_project(tmp_path)
+    kept = tmp_path / "data/source/index/index.md"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("Index\n", encoding="utf-8")
+    write_json(tmp_path / "data/page-turns.json", {"index/index": [[1, ["Index"]]], "rules/index": [[1, ["Rules"]]]})
+    write_json(tmp_path / "docs/build/book-pages.json", {"_books": {"index": "附冊"}, "index/index": [[1]]})
+    assert main(["--from", "index", "--to", "book-index"], tmp_path) == 0
+    assert (tmp_path / "data/source/book-index/index.md").is_file()
+    assert list(json.loads((tmp_path / "data/page-turns.json").read_text(encoding="utf-8"))) == ["book-index/index", "rules/index"]
+    assert json.loads((tmp_path / "docs/build/book-pages.json").read_text(encoding="utf-8")) == {"_books": {"book-index": "附冊"}, "book-index/index": [[1]]}

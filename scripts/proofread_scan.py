@@ -241,6 +241,15 @@ def is_astro_page(route: str, docs: Path, base: str) -> bool:
     return page.with_name(f'{page.name}.astro').is_file() or (page / 'index.astro').is_file()
 
 
+def page_anchors(file: Path, docs: Path) -> set[str]:
+    """原書頁碼標記的錨點（#p60），由 docs/build/book-pages.json 在建置時加上。"""
+    record = docs.parents[2] / 'build' / 'book-pages.json'
+    if not record.is_file():
+        return set()
+    marks = json.loads(record.read_text(encoding='utf-8')).get(file.relative_to(docs).with_suffix('').as_posix(), [])
+    return {f'p{mark[0]}' for mark in marks}
+
+
 def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> list[Finding]:
     result = []
     anchors: dict[Path, set[str]] = {}
@@ -261,7 +270,7 @@ def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> lis
         elif url.fragment:
             if target not in anchors:
                 anchors[target] = parse_page(target, bilingual).anchors
-            if unquote(url.fragment) not in anchors[target]:
+            if unquote(url.fragment) not in anchors[target] | page_anchors(target, docs):
                 result.append(Finding(filename, n, 'anchor', 'WARN', f'找不到目標標題：{unquote(href)}'))
     return sorted(result, key=lambda f: (f.file, f.line))
 

@@ -18,6 +18,7 @@ Compare the published chapters with the page-marked source, not the progress cou
 
 ### 1. Compare each mapped range
 Use `$ARGUMENTS` or all chapters; align `data/markdown/<name>_pages.md` to its outputs under `docs/src/content/docs/` via `chapters.json`.
+The untranslated copy of each page is in `data/source/` under the same path; use it for a block-by-block comparison.
 Account for every source page in scope, including gaps between mapped ranges.
 Compare rules and H2/H3 sections in order, table and list counts (including list nesting), and each worked example; in bilingual mode compare the translation, not just the reproduced English.
 Record each gap with source page, destination path and expected versus actual content.

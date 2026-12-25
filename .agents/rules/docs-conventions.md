@@ -24,6 +24,8 @@ paths:
 
 - Internal links are absolute from the docs root (`/rules/combat/`), prefixed with `style-decisions.json.deployment.base_path` only when `deployment.target` is `blog` or `github-pages`.
 - Images live in `docs/src/assets/`, are referenced by relative path (`../../assets/image-name.jpg`), and need descriptive alt text.
+- Large images open in full size on click. Several images in one paragraph stand side by side; an *italic line* right below an image is its caption; `<div class="book-side">` around an image (blank lines inside) floats it beside the text; `<div class="no-zoom">` keeps it from opening.
+- Printed page numbers come from `docs/build/book-pages.json`. Never type them into a page; after text edits run `uv run python scripts/page_marks.py --write`. Link to a printed page with `#p60`.
 - Asides use `:::note[標題]`, `:::tip`, `:::caution`, `:::danger`. Game examples always render as asides.
 - Import card components from `@astrojs/starlight/components`.
 

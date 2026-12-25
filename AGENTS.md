@@ -22,14 +22,17 @@ Converts PDF game rulebooks into a Traditional Chinese (zh-TW) documentation sit
 
 ## Workflow
 
-`new-project` → `init-doc` (its final gate routes to `translate all` or `bilingual-translate all`) → `fix-ref` → `final-proofread`. Run `chapter-split` whenever the source is re-extracted. Run `terminology` for term decisions and consistency checks.
+`new-project` → `init-doc` (its final gate routes to `translate all` or `bilingual-translate all`) → `fix-ref` → `final-proofread`. Run `chapter-split` whenever the source is re-extracted. Run `terminology` for term decisions and consistency checks. To add a book to a site that is already being translated, follow "Add a book midway" in `chapter-split`.
 
 ## Paths
 
 | Path | Content |
 |---|---|
 | `data/pdfs/`, `data/markdown/` | Source PDFs and their extracted Markdown (`<name>_pages.md` keeps page markers) |
-| `chapters.json` | Chapter map consumed by `split_chapters.py` and `generate_nav.py` |
+| `chapters.json` | Chapter map consumed by `split_chapters.py`, `generate_nav.py` and `page_marks.py` |
+| `data/source/` | Untranslated copy of every translated page, same path as the page |
+| `data/notes/` | Names to confirm and suspected book errors, for the user |
+| `data/page-turns.json`, `docs/build/book-pages.json` | Printed page numbers: recorded when splitting, placed by `page_marks.py` |
 | `docs/src/content/docs/` | Site pages (bilingual mode: `bilingual/` below it) |
 | `scripts/`, `scripts/tests/` | Processing scripts and their pytest suite |
 

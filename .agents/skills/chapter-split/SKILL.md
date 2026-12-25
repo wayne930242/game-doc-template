@@ -13,6 +13,7 @@ Map semantic publication boundaries, not temporary translation chunks. Plan navi
 | --- | --- | --- |
 | `style-decisions.json` | Formatting, proper nouns, bilingual mode | `style_decisions.py` (read only here) |
 | `chapters.json` | Approved split and navigation map | Coordinator; `merge_multi.py` for multiple PDFs |
+| `data/page-turns.json` | How the text of every PDF page begins, for the printed page numbers | `split_chapters.py` |
 
 ## Steps
 
@@ -42,6 +43,12 @@ Set image policy on the final config according to the original choice:
 ```
 For `translation_mode.mode == "bilingual"`, add `{"mode":"bilingual"}`. Leave `output_dir` unchanged: the splitter appends `bilingual/`.
 
+To show the printed page numbers on the site, set `page_offset` (PDF page minus printed page) at the top level, or per book in its `chapters_<name>.json`. Suggest it from the PDF and check the result against two pages:
+```bash
+uv run python scripts/page_marks.py offset data/pdfs/<name>.pdf
+```
+Leave `page_offset` out when the book has no page numbers or the user does not want them; the site then shows none. When one site holds several books, `book_name` overrides the section title shown beside the number.
+
 ### 4. Split and generate navigation
 ```bash
 uv run python scripts/split_chapters.py
@@ -57,7 +64,27 @@ cd docs && bun dev
 ```
 Return the map and validated docs. `init-doc` resumes at progress tracking; manual runs continue to `/bilingual-translate` in bilingual mode, otherwise `/translate`.
 
+## Add a book midway
+
+Pages already translated, progress and context stay; never rerun `init-doc` or `--force` for this.
+1. Extract the new PDF, plan it as above and write `chapters_<name>.json` with its own `slug`, `title`, `order` and `source`.
+2. Add it to the map in use, split only the new section and regenerate navigation:
+```bash
+uv run python scripts/merge_multi.py chapters_<name>.json --add-to chapters.json
+uv run python scripts/split_chapters.py --only <slug>
+uv run python scripts/generate_nav.py
+```
+3. Add its chapters to the tracker and the context, fill in their summaries with [the context brief](../translate/context-prompt.md), widen the book summary where the new book changes it, and settle its terms with `terminology`:
+```bash
+uv run python scripts/init_create_progress.py --add-missing
+uv run python scripts/translation_context.py extend
+uv run python scripts/translation_context.py finalize
+```
+Gate: `translation_context.py finalize` exits 0; continue with `/translate`.
+
 ## Invariants
+
+- `split_chapters.py` keeps pages that are already translated. `--overwrite-translated` replaces them with the source text; use it only when the user wants them translated again.
 
 - Never use `index`, `404`, `_astro` or `pagefind` as top-level slugs: they collide with site routes/build output. Use `book-index` for a back-of-book index. Repair an existing collision with `uv run python scripts/rename_chapter.py --from index --to book-index`, then rerun `generate_nav.py`.
 - Regenerated page markers, revised TOC interpretation or changed image policy invalidate the affected map or outputs; repeat the affected stages.

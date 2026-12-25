@@ -111,8 +111,10 @@ def test_completion_runs_final_navigation_guards_build_and_search_in_order(
             ],
             tmp_path,
         ),
+        ([sys.executable, "scripts/page_marks.py", "--write"], tmp_path),
         ([str(bun), "run", "build"], tmp_path / "docs"),
         ([str(bun), "run", "verify-search"], tmp_path / "docs"),
+        ([sys.executable, "scripts/check_site_links.py"], tmp_path),
     ]
     assert len(report["checks"]) == len(calls)
 
