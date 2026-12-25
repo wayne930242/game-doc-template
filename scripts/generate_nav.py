@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
+import argparse
 import json
 import re
 import sys
@@ -258,22 +259,38 @@ def generate_sidebar_entries(chapters: dict, mode: str = "zh_only") -> str:
 
 # Matches both the collapsed blank-template form (`sidebar: [],`) and the
 # populated multi-line form. The optional block is non-greedy and requires the
-# closing bracket to sit on its own line, so the match stops at the sidebar
-# array's own `],` instead of over-consuming `plugins` / `customCss` / the
-# enclosing `starlight({...})` brackets.
+# closing bracket to sit on its own line with the indent of `sidebar:`, so the
+# match runs past the `],` of nested groups and stops at the sidebar array's own
+# one instead of over-consuming `plugins` / `customCss` / the enclosing
+# `starlight({...})` brackets.
 SIDEBAR_PATTERN = re.compile(
-    r"^(?P<indent>[ \t]*)sidebar:[ \t]*\[\s*(?:\n.*?\n[ \t]*)?\],",
+    r"^(?P<indent>[ \t]*)sidebar:[ \t]*\[\s*(?:\n.*?\n(?P=indent))?\],",
     re.MULTILINE | re.DOTALL,
 )
 
 
-def update_astro_sidebar(config_text: str, chapters: dict, mode: str = "zh_only") -> str:
+def generate_link_entries(links: list[dict[str, str]]) -> str:
+    """Entries for pages outside the content collection, such as a character sheet in docs/src/pages/."""
+    return "".join(
+        f",\n\t\t\t\t{{\n"
+        f"\t\t\t\t\tlabel: {json.dumps(link['label'], ensure_ascii=False)},\n"
+        f"\t\t\t\t\tlink: {json.dumps(link['link'], ensure_ascii=False)},\n"
+        f"\t\t\t\t}}"
+        for link in links
+    )
+
+
+def update_astro_sidebar(
+    config_text: str, chapters: dict, mode: str = "zh_only", links: list[dict[str, str]] | None = None
+) -> str:
     """Replace sidebar array content in astro.config.mjs.
+
+    ``links`` is the optional top-level ``sidebar_links`` list of chapters.json.
 
     Raises:
         SidebarPatchError: when the sidebar array cannot be located.
     """
-    entries = generate_sidebar_entries(chapters, mode=mode)
+    entries = generate_sidebar_entries(chapters, mode=mode) + generate_link_entries(links or [])
 
     def _replace(match: re.Match[str]) -> str:
         indent = match.group("indent")
@@ -299,9 +316,11 @@ def regenerate(project_root: Path) -> None:
     if "chapters" in chapters_data:
         chapters = chapters_data["chapters"]
         mode = chapters_data.get("mode", "zh_only")
+        links = chapters_data.get("sidebar_links", [])
     else:
         chapters = chapters_data
         mode = "zh_only"
+        links = []
     if not chapters:
         print("❌ chapters.json 中沒有章節資料", file=sys.stderr)
         raise SystemExit(1)
@@ -330,7 +349,7 @@ def regenerate(project_root: Path) -> None:
     if astro_config.exists():
         original = astro_config.read_text(encoding="utf-8")
         try:
-            updated = update_astro_sidebar(original, chapters, mode=mode)
+            updated = update_astro_sidebar(original, chapters, mode=mode, links=links)
         except SidebarPatchError as exc:
             print(f"❌ {exc}：{astro_config}", file=sys.stderr)
             raise SystemExit(1) from exc
@@ -350,7 +369,10 @@ def regenerate(project_root: Path) -> None:
         print(f"  /{slug}/ → {section['title']}")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    argparse.ArgumentParser(
+        description="依 chapters.json 重寫首頁 index.mdx 與 astro.config.mjs 的側邊欄；網站程式頁的連結寫在 sidebar_links。"
+    ).parse_args(argv)
     regenerate(PROJECT_ROOT)
 
 

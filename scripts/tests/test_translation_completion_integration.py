@@ -34,9 +34,12 @@ def _link_or_copy(source: str, target: str) -> str:
 
 
 def _ignore_project_content(directory: str, names: list[str]) -> set[str]:
-    """Leave out the project's own pages and search cases: the fixture brings one page and no terms."""
+    """Leave out the project's own pages and search cases: the fixture brings one page and no terms.
+
+    Program pages such as a character sheet go too, because they can read the project's text.
+    """
     ignored = {"node_modules", "dist", ".astro", "verify-cases.json"}
-    if Path(directory) == ROOT / "docs/src/content/docs":
+    if Path(directory) in (ROOT / "docs/src/content/docs", ROOT / "docs/src/pages"):
         ignored.update(names)
     return ignored.intersection(names)
 

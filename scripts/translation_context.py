@@ -139,12 +139,12 @@ def _ordered_chapters(progress: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _without_labels(node: Any) -> Any:
-    """Drop titles and descriptions: translating them does not change what the context describes."""
+    """Drop titles, descriptions and extra sidebar links: they do not change what the context describes."""
     if isinstance(node, dict):
         return {
             key: _without_labels(value)
             for key, value in node.items()
-            if not (key in {"title", "description"} and isinstance(value, str))
+            if key != "sidebar_links" and not (key in {"title", "description"} and isinstance(value, str))
         }
     return node
 
