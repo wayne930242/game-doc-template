@@ -189,12 +189,14 @@ def complete_project(
             "status",
             "--require-ready",
         ],
+        [sys.executable, "scripts/page_marks.py", "--write"],
     ]
     commands = [(cmd, root) for cmd in python_checks]
     commands.extend(
         [
             ([str(bun), "run", "build"], root / "docs"),
             ([str(bun), "run", "verify-search"], root / "docs"),
+            ([sys.executable, "scripts/check_site_links.py"], root),
         ]
     )
 

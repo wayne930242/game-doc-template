@@ -367,3 +367,36 @@ def test_set_commands_reject_bad_input_without_writing(tmp_path: Path) -> None:
         assert result.returncode == 1, args
         assert "錯誤" in result.stderr
     assert (tmp_path / "data" / "translation-context.json").read_text(encoding="utf-8") == before
+
+
+def test_extend_adds_new_chapters_and_keeps_what_was_written(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    assert run_cli(tmp_path, "init").returncode == 0
+    complete_context(tmp_path)
+    before = load_context(tmp_path)
+
+    (tmp_path / "data/markdown/second_pages.md").write_text("<!-- PAGE 1 -->\n\nSecond\n", encoding="utf-8")
+    for name, change in (
+        ("chapters.json", lambda data: data["chapters"].update(second={"source": "data/markdown/second_pages.md", "files": {"index": {"title": "Second", "pages": [1, 1]}}})),
+        ("data/translation-progress.json", lambda data: data["chapters"].append({"id": "second", "file": "docs/src/content/docs/second/index.md", "source": "data/markdown/second_pages.md", "source_pages": "1-1", "status": "not_started"})),
+    ):
+        data = json.loads((tmp_path / name).read_text(encoding="utf-8"))
+        change(data)
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+
+    assert run_cli(tmp_path, "extend").returncode == 0
+    after = load_context(tmp_path)
+    assert after["book_summary"] == before["book_summary"]
+    assert {key: after["chapters"][key] for key in before["chapters"]} == before["chapters"]
+    assert after["chapters"]["docs/src/content/docs/second/index.md"]["summary"] == ""
+    assert run_cli(tmp_path, "finalize").returncode != 0  # the new summary is still missing
+
+
+def test_page_number_settings_do_not_make_the_context_stale(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    assert run_cli(tmp_path, "init").returncode == 0
+    complete_context(tmp_path)
+    assert run_cli(tmp_path, "finalize").returncode == 0
+    config = json.loads((tmp_path / "chapters.json").read_text(encoding="utf-8")) | {"page_offset": 2}
+    (tmp_path / "chapters.json").write_text(json.dumps(config), encoding="utf-8")
+    assert json.loads(run_cli(tmp_path, "status", "--json").stdout)["status"] == "ready"

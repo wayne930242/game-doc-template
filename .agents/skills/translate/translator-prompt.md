@@ -5,14 +5,23 @@ Registered draft: <ABSOLUTE_DRAFT_FILE>
 ## Chapter context
 <CHAPTER_CONTEXT_JSON>
 <GLOSSARY_AND_STYLE>
+## Lines already translated elsewhere
+Reuse these translations word for word; add only the first-use glosses this page needs.
+<KNOWN_LINES>
 ## Full source
 <SOURCE_CONTENT>
 ## Task
-Translate the complete English text into Taiwan Traditional Chinese with Taiwan punctuation, every passage included.
+Translate the complete source text into Taiwan Traditional Chinese with Taiwan punctuation, every passage included.
 Apply only approved mappings, translation notes and translator style.
 Preserve meaning and every rules distinction; never abridge, summarize or substitute explanations.
 Keep every block in source order: frontmatter, headings, paragraphs, lists, tables, fences, admonitions, blockquotes, images, HTML/MDX and imports. Preserve frontmatter keys, heading levels, list nesting, table shape, code/dice notation, links, images and MDX syntax. Do not add an overview heading or invent or repeat a page-title heading.
-Write only the registered draft, never the source. For genuine ambiguity, use the safest source-faithful wording and report the readings instead of guessing a mapping.
+Translate book errors as printed. For genuine ambiguity, use the safest source-faithful wording and report the readings instead of guessing a mapping.
+Write only two files, never the source: the registered draft, and this report as JSON to <ABSOLUTE_REPORT_FILE>; use empty lists where there is nothing:
+{
+  "terms": [{"source": "recurring name or term the glossary lacks", "zh": "your rendering", "note": "..."}],
+  "names": [{"source": "pun, rare name or name with other good renderings", "zh": "your rendering", "note": "trade-off, in Traditional Chinese"}],
+  "book_errors": [{"place": "heading or table", "problem": "contradiction, wrong number or wrong reference in the book, in Traditional Chinese"}]
+}
 
 Return JSON:
 {

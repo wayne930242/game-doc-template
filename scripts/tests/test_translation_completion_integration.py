@@ -146,6 +146,6 @@ def test_completion_cli_runs_real_navigation_build_and_search(tmp_path: Path) ->
     report = json.loads(result.stdout)
     assert report["ok"] is True
     assert report["progress_file"] == str(tmp_path / alternate_progress)
-    assert len(report["checks"]) == 7
+    assert len(report["checks"]) == 9
     assert (tmp_path / "docs/dist/index.html").is_file()
     assert (tmp_path / "docs/dist/pagefind/pagefind.js").is_file()

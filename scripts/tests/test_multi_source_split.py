@@ -185,3 +185,49 @@ class TestMultiSourceSplit:
         assert (output_dir / "bilingual" / "rules" / "index.md").exists()
         rules_meta = output_dir / "bilingual" / "rules" / "_meta.yml"
         assert rules_meta.exists()
+
+
+def _two_books(root):
+    (root / "data/markdown").mkdir(parents=True)
+    for name in ("one", "two"):
+        (root / f"data/markdown/{name}_pages.md").write_text(
+            f"<!-- PAGE 1 -->\n\n# Book {name}\n\nOpening text of {name}.\n\n<!-- PAGE 2 -->\n\n## Second page\n\nMore text.\n", encoding="utf-8",
+        )
+    return {"chapters": {
+        name: {"title": name, "source": f"data/markdown/{name}_pages.md", "files": {"index": {"title": f"Book {name}", "pages": [1, 2]}}}
+        for name in ("one", "two")
+    }}
+
+
+def test_split_keeps_translated_pages_and_records_page_turns(tmp_path):
+    config = _two_books(tmp_path)
+    split_chapters(config, tmp_path)
+    page = tmp_path / "docs/src/content/docs/one/index.md"
+    turns = json.loads((tmp_path / "data/page-turns.json").read_text(encoding="utf-8"))
+    assert turns["one/index"] == [[1, ["#Bookone", "Openingtextofone"]], [2, ["#Secondpage", "Moretext"]]]
+
+    page.write_text("---\ntitle: 第一冊\n---\n\n第一冊的開頭。\n", encoding="utf-8")
+    split_chapters(config, tmp_path)
+    assert "第一冊的開頭" in page.read_text(encoding="utf-8")
+    split_chapters(config, tmp_path, overwrite_translated=True)
+    assert "Opening text of one" in page.read_text(encoding="utf-8")
+
+
+def test_split_can_be_limited_to_a_new_book(tmp_path):
+    config = _two_books(tmp_path)
+    first = {"chapters": {"one": config["chapters"]["one"]}}
+    split_chapters(first, tmp_path)
+    page = tmp_path / "docs/src/content/docs/one/index.md"
+    page.write_text("hand-repaired source", encoding="utf-8")
+    split_chapters(config, tmp_path, only=["two"])
+    assert page.read_text(encoding="utf-8") == "hand-repaired source"
+    assert (tmp_path / "docs/src/content/docs/two/index.md").is_file()
+    assert set(json.loads((tmp_path / "data/page-turns.json").read_text(encoding="utf-8"))) == {"one/index", "two/index"}
+    with pytest.raises(ValueError, match="three"):
+        split_chapters(config, tmp_path, only=["three"])
+
+
+def test_turns_only_writes_no_page(tmp_path):
+    split_chapters(_two_books(tmp_path), tmp_path, turns_only=True)
+    assert (tmp_path / "data/page-turns.json").is_file()
+    assert not (tmp_path / "docs").exists()

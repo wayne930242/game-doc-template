@@ -1,0 +1,77 @@
+/* The book's pictures. build/book-images.mjs wraps every large picture in a.book-image, which opens it.
+   No width here: the browser takes it from the width attribute and keeps the space free before the image
+   loads, or late images would push down the heading a link has just jumped to.
+
+   In a content page:
+   - a picture in its own paragraph is centered; an *italic line* right below it is its caption;
+   - several pictures in one paragraph stand side by side;
+   - <div class="book-side"> … </div> around a picture (blank lines inside) puts it beside the text;
+   - <div class="no-zoom"> … </div> keeps a picture from opening on click. */
+
+.sl-markdown-content .book-image {
+	display: block;
+	width: fit-content;
+	max-width: 100%;
+	margin-inline: auto;
+	cursor: zoom-in;
+}
+
+.sl-markdown-content .book-image img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	max-height: min(85vh, 48rem);
+	margin-inline: auto;
+	border-radius: 0.5rem;
+	object-fit: contain;
+}
+
+/* Several pictures in one paragraph */
+.sl-markdown-content p:has(> .book-image ~ .book-image) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 1rem;
+}
+
+.sl-markdown-content p:has(> .book-image ~ .book-image) > .book-image {
+	flex: 0 1 auto;
+	max-width: calc(50% - 0.5rem);
+	margin: 0;
+}
+
+.sl-markdown-content p:has(> .book-image ~ .book-image) img {
+	width: auto;
+	max-height: 30rem;
+}
+
+@media (max-width: 30rem) {
+	.sl-markdown-content p:has(> .book-image ~ .book-image) > .book-image {
+		max-width: 100%;
+	}
+}
+
+/* Portraits and small art beside the text, as in the book */
+.sl-markdown-content .book-side {
+	float: right;
+	width: min(40%, 16rem);
+	margin: 0.25rem 0 0.5rem 1.25rem;
+}
+
+.sl-markdown-content :is(.sl-heading-wrapper, h2, h3, h4, h5, .starlight-aside, div.book-page) {
+	clear: right;
+}
+
+/* Caption */
+.sl-markdown-content p:has(> .book-image) + p:has(> em:only-child) {
+	margin-top: 0.5rem;
+	font-size: var(--sl-text-sm);
+	text-align: center;
+}
+
+@media print {
+	.sl-markdown-content .book-image img {
+		max-height: 60vh;
+	}
+}

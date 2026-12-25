@@ -43,9 +43,9 @@ Pass paths under the selected root, or omit them for the whole root. Exit 1 retu
 
 ### 4. Gate 4: build and verify search
 ```bash
-cd docs && bun install && bun run build && bun run verify-search
+cd docs && bun install && bun run build && bun run verify-search && cd .. && uv run python scripts/check_site_links.py
 ```
-Gate: the chain exits 0; otherwise record the failed stage and each search failure line.
+Gate: the chain exits 0; otherwise record the failed stage, each search failure line and each broken link.
 Without `docs/search/verify-cases.json`, only generic checks run; propose corpus-specific cases per `docs/search/README.md`「驗收（verify-search）」and create them only after confirmation.
 Never change a threshold without user confirmation, even if the corpus changed.
 

@@ -13,6 +13,13 @@
     # 指定設定檔
     python scripts/split_chapters.py --config my_chapters.json
 
+    # 中途加書：只拆分指定的頂層章節
+    python scripts/split_chapters.py --only new-book
+
+已經翻譯的頁面不會被覆寫；要重新翻譯時才加上 --overwrite-translated。
+每頁原書從哪一行開始會記在 data/page-turns.json，供 page_marks.py 標示原書頁碼；
+--turns-only 只更新這份紀錄，不動任何頁面。
+
 設定檔格式 (chapters.json)：
 {
     "source": "data/markdown/rulebook_pages.md",
@@ -54,6 +61,7 @@ from _image_analysis import (
     image_visual_key,
     is_background_candidate,
 )
+from _source_pages import DOCS_DIR, beginnings, is_translated
 from _markdown_utils import clean_content, count_page_text_tokens, yaml_safe
 from _layout_cleanup import (
     chapter_fragment_classes,
@@ -75,6 +83,8 @@ from _layout_cleanup import (
 # Top-level section slugs that collide with the built site: `index/index.md` resolves to the
 # same route as the home page `index.mdx`, `404` replaces Starlight's not-found page, and
 # `_astro`/`pagefind` are directories the build and the search index write into.
+PAGE_TURNS = Path("data/page-turns.json")
+
 RESERVED_SECTION_SLUGS = frozenset({"index", "404", "_astro", "pagefind"})
 
 
@@ -474,8 +484,10 @@ def build_section_content(
     assets_dir: Path,
     source_slug: str,
     dropped_images: set[str] | None = None,
+    turns: list | None = None,
+    write: bool = True,
 ) -> tuple[str, int]:
-    """組合章節內容與對應圖片。"""
+    """組合章節內容與對應圖片。turns 會收到每一頁文字的開頭；write=False 時不複製圖片。"""
     parts = []
     copied_count = 0
     dropped_images = dropped_images or set()
@@ -485,10 +497,14 @@ def build_section_content(
             continue
 
         page_content = strip_page_furniture(strip_chapter_cover(clean_content(pages[page_num], clean_patterns)))
+        if turns is not None and (starts := beginnings(page_content)):
+            turns.append([page_num, starts])
         images = [image for image in page_images.get(page_num, [])
                   if image["filename"] not in dropped_images]
         image_lines = []
         for image in images:
+            if not write:
+                continue
             target_path = copy_image_to_assets(image, project_root, assets_dir, source_slug)
             image_lines.append(build_image_markdown(image, target_path, output_path))
             copied_count += 1
@@ -536,8 +552,15 @@ def process_files(
     source_slug: str,
     manifest_images: list[dict] | None = None,
     image_dir: Path | None = None,
+    *,
+    turns: dict[str, list] | None = None,
+    write: bool = True,
+    overwrite_translated: bool = False,
 ) -> tuple[int, int]:
-    """Recursively process files dict. Returns (total_files, total_images)."""
+    """Recursively process files dict. Returns (total_files, total_images).
+
+    turns receives how each PDF page begins, by content page. With write=False nothing else happens.
+    """
     total_files = 0
     total_images = 0
     for key, entry in files.items():
@@ -548,12 +571,24 @@ def process_files(
             order = entry.get("order")
             start_page, end_page = entry["pages"]
             output_path = output_dir / f"{key}.md"
-            output_path.parent.mkdir(parents=True, exist_ok=True)
+            keep = not write or (
+                not overwrite_translated and output_path.is_file()
+                and is_translated(output_path.read_text(encoding="utf-8"))
+            )
+            page_turns: list = []
             dropped = chapter_fragment_classes(manifest_images or [], start_page, end_page, image_dir)
             section_content, image_count = build_section_content(
                 pages, start_page, end_page, clean_patterns,
                 page_images, output_path, project_root, assets_dir, source_slug, set(dropped),
+                page_turns, not keep,
             )
+            if turns is not None and DOCS_DIR in output_path.as_posix():
+                turns[output_path.with_suffix("").as_posix().split(DOCS_DIR, 1)[1]] = page_turns
+            if keep:
+                if write:
+                    print(f"   - {key}.md - 已有譯文，保留不動")
+                continue
+            output_path.parent.mkdir(parents=True, exist_ok=True)
             frontmatter = generate_frontmatter(title, description, order)
             section_content = strip_duplicate_title(section_content, title)
             full_content = frontmatter + "\n" + section_content
@@ -569,11 +604,13 @@ def process_files(
         elif "files" in entry:
             # Group node — create subdirectory + _meta.yml, recurse
             sub_dir = output_dir / key
-            sub_dir.mkdir(parents=True, exist_ok=True)
-            write_meta_yml(sub_dir, entry)
+            if write:
+                sub_dir.mkdir(parents=True, exist_ok=True)
+                write_meta_yml(sub_dir, entry)
             sub_files, sub_images = process_files(
                 entry["files"], sub_dir, pages, clean_patterns,
                 page_images, project_root, assets_dir, source_slug, manifest_images, image_dir,
+                turns=turns, write=write, overwrite_translated=overwrite_translated,
             )
             total_files += sub_files
             total_images += sub_images
@@ -582,8 +619,34 @@ def process_files(
     return total_files, total_images
 
 
-def split_chapters(config: dict, project_root: Path):
-    """根據設定拆分章節（支援多 source 與遞迴 files）"""
+def dump_turns(turns: dict[str, list]) -> str:
+    rows = ",\n".join(f"  {json.dumps(key, ensure_ascii=False)}: {json.dumps(value, ensure_ascii=False)}" for key, value in turns.items())
+    return "{\n" + rows + "\n}\n"
+
+
+def save_page_turns(project_root: Path, turns: dict[str, list], *, replace: bool) -> None:
+    """Write data/page-turns.json; a partial run keeps what it did not touch."""
+    path = project_root / PAGE_TURNS
+    if not replace and path.is_file():
+        turns = json.loads(path.read_text(encoding="utf-8")) | turns
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dump_turns(turns), encoding="utf-8")
+
+
+def split_chapters(
+    config: dict,
+    project_root: Path,
+    *,
+    only: list[str] | None = None,
+    turns_only: bool = False,
+    overwrite_translated: bool = False,
+):
+    """根據設定拆分章節（支援多 source 與遞迴 files）。
+
+    only 限定頂層章節；turns_only 只更新 data/page-turns.json。已有譯文的頁面預設不覆寫。
+    """
+    if unknown := sorted(set(only or []) - set(config["chapters"])):
+        raise ValueError(f"chapters.json 沒有章節 {', '.join(unknown)}")
     output_dir = project_root / config.get("output_dir", "docs/src/content/docs")
     if config.get("mode") == "bilingual":
         output_dir = output_dir / "bilingual"
@@ -596,8 +659,11 @@ def split_chapters(config: dict, project_root: Path):
 
     total_files = 0
     total_images = 0
+    turns: dict[str, list] = {}
 
     for section_name, section_config in config["chapters"].items():
+        if only and section_name not in only:
+            continue
         # Resolve per-chapter config with fallback
         ch_config = resolve_config(section_name, section_config, config)
         source_path = project_root / ch_config["source"]
@@ -636,8 +702,9 @@ def split_chapters(config: dict, project_root: Path):
 
         # Create section directory + _meta.yml
         section_dir = output_dir / section_name
-        section_dir.mkdir(parents=True, exist_ok=True)
-        write_meta_yml(section_dir, section_config)
+        if not turns_only:
+            section_dir.mkdir(parents=True, exist_ok=True)
+            write_meta_yml(section_dir, section_config)
 
         # Normalize flat slash-paths to recursive structure
         files = normalize_files(section_config.get("files", {}))
@@ -647,11 +714,16 @@ def split_chapters(config: dict, project_root: Path):
             files, section_dir, pages, clean_patterns,
             page_images, project_root, assets_dir, source_slug,
             manifest_images, manifest_path.parent if manifest_path else None,
+            turns=turns, write=not turns_only, overwrite_translated=overwrite_translated,
         )
         total_files += sec_files
         total_images += sec_images
 
+    save_page_turns(project_root, turns, replace=not only)
     print("-" * 50)
+    if turns_only:
+        print(f"✅ 已更新 {PAGE_TURNS}，頁面沒有變動")
+        return
     print(f"✅ 完成！共產生 {total_files} 個檔案，插入 {total_images} 張圖片")
 
 
@@ -659,6 +731,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="根據設定檔將 Markdown 內容拆分成多個章節檔案")
     parser.add_argument("--init", action="store_true", help="建立範例設定檔（chapters.json）並結束")
     parser.add_argument("--config", type=Path, default=None, help="指定設定檔路徑（預設: chapters.json）")
+    parser.add_argument("--only", nargs="+", metavar="SLUG", help="只拆分這些頂層章節，其餘頁面不動（中途加書時使用）")
+    parser.add_argument("--overwrite-translated", action="store_true", help="連已翻譯的頁面也用原文覆寫")
+    parser.add_argument("--turns-only", action="store_true", help=f"只更新 {PAGE_TURNS}，不寫入任何頁面")
     return parser.parse_args()
 
 
@@ -680,7 +755,13 @@ def main():
 
     config = load_config(config_path)
     try:
-        split_chapters(config, project_root)
+        split_chapters(
+            config,
+            project_root,
+            only=args.only,
+            turns_only=args.turns_only,
+            overwrite_translated=args.overwrite_translated,
+        )
     except ValueError as exc:
         print(f"❌ {exc}")
         sys.exit(1)
