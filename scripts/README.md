@@ -51,7 +51,7 @@ tesseract --list-langs
 
 ## 腳本清單
 
-以下依用途分類列出 `scripts/` 下全部 54 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
+以下依用途分類列出 `scripts/` 下全部 55 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
 
 ### 提取與章節
 
@@ -75,7 +75,7 @@ tesseract --list-langs
 | --- | --- |
 | `term_generate.py` | 掃描 Markdown 內容，產生高頻候選術語 |
 | `term_edit.py` | 互動式術語編輯（未管理詞彙會自動先執行 `--cal`；`--batch <json/tsv>` 一次套用多筆；`--no-cal` 略過語料掃描） |
-| `term_read.py` | 讀取 `glossary.json`，比對文件內容做一致性檢查 |
+| `term_read.py` | 讀取 `glossary.json`，比對文件內容做一致性檢查；已翻譯的頁面改用 `data/source/` 的原文找術語 |
 | `term_cal_batch.py` | 批次計算所有候選／已管理術語在語料庫中的出現次數 |
 | `validate_glossary.py` | 依 `glossary.schema.json` 驗證 `glossary.json` 格式 |
 
@@ -98,8 +98,9 @@ tesseract --list-langs
 | `progress_read.py` | 讀取並顯示翻譯進度 |
 | `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容，`extend` 補上中途加入的章節） |
 | `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡、已有譯法的重複句）；`--review` 產生審校 brief |
-| `wave.py` | 分批翻譯：`start` 登記草稿並產生 brief、`terms` 收集新詞、`review` 檢查結構並產生審校 brief、`finish` 套用審校修正、統一重複句、寫回並整理 `data/notes/` 的兩份清單 |
-| `recurring_lines.py` | 找出原文相同、譯法不同的句子與標題，`--write` 統一成最常用的譯法 |
+| `wave.py` | 分批翻譯：`start` 登記草稿並產生 brief、`terms` 收集至少在兩頁出現的新詞、`review` 檢查結構並產生審校 brief、`finish` 套用審校修正、統一重複句、寫回並整理 `data/notes/` 的兩份清單（`--settled <頁面>` 表示套用不了的意見已處理好） |
+| `recurring_lines.py` | 找出原文相同、譯法不同的句子與標題，`--write` 把句子統一成最常用的譯法（標題只列出） |
+| `compare_pages.py` | 譯完後逐頁比對譯文與 `data/source/` 的標題、表格、清單與數字，並列出原文表格的空白儲存格（可能漏掉圖示）；有項目時 exit 1 |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
 | `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構；結構相同時再比對各區塊之間的段落數，找出漏譯或合併的段落 |
 | `heading_levels.py` | 全書譯完後整理標題層級（`normalize`），以隱藏註解保留原書標題；`restore --out <dir>` 輸出還原後的副本供逐行比對，`check` 列出尚未整理的頁面 |

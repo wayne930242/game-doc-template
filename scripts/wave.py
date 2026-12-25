@@ -4,13 +4,13 @@
 用法：
     uv run python scripts/wave.py start [--size 3] [頁面 …]  登記草稿並產生譯者 brief；上一批還在審校時也能開始下一批
     uv run python scripts/wave.py status                     每個進行中的章節走到哪一步
-    uv run python scripts/wave.py terms [--out FILE]         列出譯者提議、術語表還沒有的詞，格式可直接給 term_edit.py --batch
+    uv run python scripts/wave.py terms [--out FILE]         列出譯者提議、術語表還沒有、至少在兩頁出現的詞，格式可直接給 term_edit.py --batch
     uv run python scripts/wave.py review                     檢查譯好的草稿，為通過的產生審校 brief
     uv run python scripts/wave.py finish                     套用審校修正、統一重複句、檢查結構、寫回並標記完成
 
 每份草稿旁邊有兩個檔案：譯者寫的 `<草稿>.report.json`（提議的詞、待確認的名字、疑似原書錯誤）與審校寫的
 `<草稿>.review.json`（逐條修正）。審校修正的 old 必須在草稿中剛好出現一次；套用不了、又屬於 critical／major
-或需要使用者決定的，該章會留在原地並列出來，處理後再執行一次 finish 即可。
+或需要使用者決定的，該章會留在原地並列出來，處理後執行 finish --settled <頁面>。
 完成的章節會把記錄整理進 data/notes/terms-to-confirm.md 與 data/notes/book-errors.md，全書譯完後交給使用者。
 """
 
@@ -20,6 +20,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,7 +28,8 @@ from typing import Any
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
 import draft as drafts
-from _source_pages import is_translated
+from _source_pages import is_translated, source_text
+from _term_lib import count_terms_batch
 from progress_edit import load_progress, recalculate_meta, save_progress
 from recurring_lines import finished, unify
 from validate_translation_structure import compare_paragraphs, compare_structure
@@ -159,6 +161,20 @@ def review(root: Path) -> tuple[list[dict[str, str]], dict[str, list[str]]]:
     return ready, invalid
 
 
+def _split_term(source: str, zh: str) -> list[tuple[str, str]]:
+    """「Fire / Ice」 with 「火／冰」 is two terms."""
+    names, renderings = (re.split(r"\s*[/／]\s*", text) for text in (source, zh))
+    return list(zip(names, renderings)) if len(names) == len(renderings) else [(source, zh)]
+
+
+def on_one_page(root: Path, terms: Sequence[str]) -> set[str]:
+    """Terms that the source of the book uses on fewer than two pages."""
+    pages = [chapter["file"] for chapter in _progress(root)["chapters"]]
+    corpus = {page: text for page in pages if (text := source_text(root, page))}
+    counts = count_terms_batch(corpus, list(terms)) if terms else {}
+    return {term for term in terms if len(counts.get(term, (0, {}))[1]) < 2}
+
+
 def proposed_terms(root: Path) -> tuple[list[dict[str, str]], list[str]]:
     """New terms from the open reports, and the proposals that disagree with the glossary or each other."""
     from translate_brief import report_path
@@ -168,21 +184,28 @@ def proposed_terms(root: Path) -> tuple[list[dict[str, str]], list[str]]:
     new: dict[str, dict[str, str]] = {}
     clashes: list[str] = []
     for page, path, _ in open_chapters(root):
-        for term in _read_json(report_path(path), {}).get("terms", []):
-            source, zh = str(term.get("source", "")).strip(), str(term.get("zh", "")).strip()
+        proposals = [
+            (*pair, str(term.get("note", "")).strip())
+            for term in _read_json(report_path(path), {}).get("terms", [])
+            for pair in _split_term(str(term.get("source", "")).strip(), str(term.get("zh", "")).strip())
+        ]
+        for source, zh, note in proposals:
             if not source or not zh or known.get(source.lower()) == zh:
                 continue
             if known.get(source.lower()):
                 clashes.append(f"{source}：{_short(page)} 用「{zh}」，術語表是「{known[source.lower()]}」")
             elif source.lower() not in new:
-                new[source.lower()] = {"term": source, "set_zh": zh, "notes": str(term.get("note", "")).strip(), "status": "approved", "mark_term": "true"}
+                new[source.lower()] = {"term": source, "set_zh": zh, "notes": note, "status": "approved", "mark_term": "true"}
             elif new[source.lower()]["set_zh"] != zh:
                 clashes.append(f"{source}：{_short(page)} 用「{zh}」，另一頁用「{new[source.lower()]['set_zh']}」")
     return list(new.values()), clashes
 
 
-def apply_review(path: Path, review_file: Path) -> tuple[int, list[dict[str, Any]], bool]:
-    """Apply the exact replacements of a review. Returns (applied, open findings, blocked)."""
+def apply_review(path: Path, review_file: Path, settled: bool = False) -> tuple[int, list[dict[str, Any]], bool]:
+    """Apply the exact replacements of a review. Returns (applied, open findings, blocked).
+
+    With `settled` the coordinator has dealt with whatever cannot be applied, so nothing blocks.
+    """
     data = _read_json(review_file, {})
     if not isinstance(data, dict) or not isinstance(data.get("findings", []), list):
         raise WaveError(f"{review_file} 的格式不對：需要 {{\"findings\": [...]}}")
@@ -198,6 +221,9 @@ def apply_review(path: Path, review_file: Path) -> tuple[int, list[dict[str, Any
             text = text.replace(old, new)
             applied += 1
     path.write_text(text, encoding="utf-8")
+    if settled:
+        _write_json(review_file, data | {"findings": [], "settled": data.get("settled", []) + left, "applied": data.get("applied", 0) + applied})
+        return applied, [], False
     blocked = any(f.get("requires_user_decision") or f.get("severity") != "minor" for f in left)
     _write_json(review_file, data | {"findings": left, "applied": data.get("applied", 0) + applied})
     return applied, left, blocked
@@ -229,16 +255,19 @@ def add_notes(root: Path, page: str, records: Sequence[dict[str, Any]]) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def finish(root: Path) -> tuple[list[str], list[str]]:
+def finish(root: Path, settled: Sequence[str] = ()) -> tuple[list[str], list[str]]:
     """Close every reviewed chapter. Returns the finished pages and the remarks to print."""
     from translate_brief import report_path, review_path
 
+    reviewed_pages = {page for page, _, stage in open_chapters(root) if stage == "reviewed"}
+    if unknown := [page for page in settled if page not in reviewed_pages]:
+        raise WaveError(f"這些頁面不在等待完成的章節裡：{'、'.join(unknown)}")
     ready: list[tuple[str, Path]] = []
     remarks: list[str] = []
     for page, path, stage in open_chapters(root):
         if stage != "reviewed":
             continue
-        applied, left, blocked = apply_review(path, review_path(path))
+        applied, left, blocked = apply_review(path, review_path(path), page in settled)
         remarks.append(f"{_short(page)}：套用 {applied} 項修正{'，待處理：' if left else ''}")
         remarks += [f"  [{f.get('severity', '?')}] {f.get('problem') or f.get('old')}（{f.get('not_applied', '需要決定或沒有確切的替換文字')}）" for f in left]
         if not blocked:
@@ -271,9 +300,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     start_parser.add_argument("--size", type=int, default=3, help="一批幾章（預設 3）")
     commands.add_parser("status", help="列出進行中章節的階段")
     terms_parser = commands.add_parser("terms", help="列出譯者提議的新詞")
+    terms_parser.add_argument("--all", action="store_true", help="連只在一頁出現的詞也列出")
     terms_parser.add_argument("--out", type=Path, help="寫成 TSV，供 term_edit.py --batch 使用")
     commands.add_parser("review", help="產生審校 brief")
-    commands.add_parser("finish", help="套用修正、寫回並標記完成")
+    finish_parser = commands.add_parser("finish", help="套用修正、寫回並標記完成")
+    finish_parser.add_argument("--settled", nargs="+", default=[], metavar="頁面", help="這些頁面套用不了的審校意見已經處理好，不再擋下")
     args = parser.parse_args(argv)
     root = drafts.ROOT
     try:
@@ -285,6 +316,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"{stage:<13}{page}")
         elif args.command == "terms":
             rows, clashes = proposed_terms(root)
+            single = set() if args.all else on_one_page(root, [row["term"] for row in rows])
+            rows = [row for row in rows if row["term"] not in single]
+            if single:
+                print(f"略過 {len(single)} 個只在一頁出現的詞（--all 會列出）：{'、'.join(sorted(single))}", file=sys.stderr)
             fields = ("term", "set_zh", "notes", "status", "mark_term")
             table = ["\t".join(fields), *("\t".join(" ".join(row[key].split()) for key in fields) for row in rows)]
             if not rows:
@@ -303,7 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"❌ {page} 結構不符：", *found, sep="\n  ", file=sys.stderr)
             return int(bool(invalid))
         else:
-            done, remarks = finish(root)
+            done, remarks = finish(root, args.settled)
             print("\n".join(remarks))
             print(f"✓ 完成 {len(done)} 章")
             return int(any(stage == "reviewed" for _, _, stage in open_chapters(root)))

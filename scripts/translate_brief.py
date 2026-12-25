@@ -112,6 +112,13 @@ def review_path(draft: Path) -> Path:
     return draft.with_name(f"{draft.name}.review.json")
 
 
+def scratch_dir(draft: Path) -> Path:
+    """A folder for the helper files of one translator, so that parallel workers do not overwrite each other's."""
+    path = draft.with_name(f"{draft.name}.scratch")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _fenced(text: str) -> str:
     fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", text)), default=0) + 1)
     return f"{fence}markdown\n{text}{'' if text.endswith(chr(10)) else chr(10)}{fence}"
@@ -159,6 +166,7 @@ def build_brief(root: Path, target: Path, draft: Path | None, source: Path | Non
         "ABSOLUTE_TARGET_FILE": str(source_path),
         "ABSOLUTE_DRAFT_FILE": str(draft.resolve()),
         "ABSOLUTE_REPORT_FILE": str(report_path(draft.resolve())),
+        "ABSOLUTE_SCRATCH_DIR": str(scratch_dir(draft.resolve())),
         "DRAFT_PATH_JSON": json.dumps(str(draft.resolve()), ensure_ascii=False),
         "CHAPTER_CONTEXT_JSON": _block(chapter_context(root, target)),
         "GLOSSARY_AND_STYLE": reference,

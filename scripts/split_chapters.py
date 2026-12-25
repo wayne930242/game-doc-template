@@ -86,9 +86,9 @@ from _layout_cleanup import (
 # Top-level section slugs that collide with the built site: `index/index.md` resolves to the
 # same route as the home page `index.mdx`, `404` replaces Starlight's not-found page, and
 # `_astro`/`pagefind` are directories the build and the search index write into.
-PAGE_TURNS = Path("data/page-turns.json")
-
 RESERVED_SECTION_SLUGS = frozenset({"index", "404", "_astro", "pagefind"})
+
+PAGE_TURNS = Path("data/page-turns.json")
 
 
 def validate_section_slugs(chapters: dict) -> None:

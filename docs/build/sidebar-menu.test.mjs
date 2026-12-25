@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tidyMenu } from './sidebar-menu.mjs';
+import { contentId, tidyMenu } from './sidebar-menu.mjs';
 
 const link = (label) => ({ type: 'link', label, href: `/${label}/` });
 const group = (label, ...entries) => ({ type: 'group', label, collapsed: false, entries });
@@ -23,4 +23,11 @@ test('頁面很多時最上層也先收合，工具頁的連結不變', () => {
 	const [rules, sheet] = tidyMenu([group('規則', ...pages), link('填寫角色卡')]);
 	assert.equal(rules.collapsed, true);
 	assert.equal(sheet.label, '填寫角色卡');
+});
+
+test('網站放在子路徑時，網址仍對得到內容頁', () => {
+	assert.equal(contentId('/rules/combat/'), 'rules/combat');
+	assert.equal(contentId('/repo/rules/combat/#p60', '/repo'), 'rules/combat');
+	assert.equal(contentId('/repo/rules/%E6%88%B0%E9%AC%A5/', '/repo/'), 'rules/戰鬥');
+	assert.equal(contentId('/repository/rules/', '/repo'), 'repository/rules');
 });

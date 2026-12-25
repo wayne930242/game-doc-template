@@ -33,7 +33,7 @@ TOKEN = re.compile(
 PAGE = r"第 ?(?P<page>\d+)(?: ?[-–—~～至到] ?(?P<last>\d+))? ?頁"
 REF = re.compile(rf"(?:《(?P<book>[^《》]+)》(?:的)?)?{PAGE}(?:的?「(?P<title>[^「」]*(?:「[^「」]*」)?[^「」]*)」)?")
 KEEP = re.compile(r"!?\[[^\[\]]*\]\([^)]*\)|`[^`]*`|<!--.*?-->|<[^>]*>")
-LABELS = {"part": "標題只有部分相同", "elsewhere": "標題在別的頁碼", "title-missing": "找不到標題，連到頁首標記"}
+LABELS = {"part": "標題只有部分相同", "elsewhere": "標題在別的頁碼", "title-missing": "找不到標題，連到頁首標記", "before": "那一頁沒有標記，連到前面最近的標記"}
 
 
 def norm(text: str) -> str:
@@ -69,6 +69,8 @@ class Book:
             named = [head for head in self.heads.get(page, []) if len(head[0]) > 1 and tail.endswith(head[0])]
             if named:
                 return max(named, key=lambda head: len(head[0]))[1], "name"
+        if page not in self.marks and (earlier := [number for number in self.marks if page - 3 <= number < page]):
+            return self.marks[max(earlier)], "before"  # a picture page, or its text was joined to another page
         return self.marks.get(page), "title-missing" if title else "page"
 
 
@@ -130,7 +132,7 @@ def link_page(text: str, here: str, books: dict[str, Book], own: str, base: str)
                 return match[0]
             before = line[: match.start()]
             name = match["book"]
-            if name is None and (named := re.search(r"《([^《》]+)》[^。；《》]{0,12}$", before)):
+            if name is None and (named := re.search(r"《([^《》]+)》(?:（[^（）]*）)?[^。；《》]{0,12}$", before)):
                 name = named[1]
             book = own
             if name is not None:

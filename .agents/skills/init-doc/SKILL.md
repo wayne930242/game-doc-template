@@ -83,6 +83,8 @@ uv run python scripts/style_decisions.py set-site \
   --tagline "<USER_INPUT>" \
   --intro "<USER_INPUT>"
 ```
+Replace the blue globe in `docs/public/favicon.svg` with an icon of this site. Draw three or four candidates from the book (the initial of its logo, a symbol, an object) as simple 32x32 SVG shapes on a filled tile, render them at 16 and 32 pixels on a light and a dark ground, show them together and let the user pick:「分頁圖示要用哪一個？」
+
 The home page lists the books (or chapters), then 「遊戲時常查」, then the tools of `sidebar_links`. For a site with several books save each cover under its top-level slug; the picture must not show the buyer's name or order number:
 ```bash
 uv run python scripts/make_cover.py data/pdfs/<name>.pdf <slug>

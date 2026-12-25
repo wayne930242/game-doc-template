@@ -1,4 +1,4 @@
-/* The book's pictures. build/book-images.mjs wraps every large picture in a.book-image, which opens it.
+/* The book's pictures. build/book-images.mjs wraps every large picture in a.book-image, which enlarges it on the same page.
    No width here: the browser takes it from the width attribute and keeps the space free before the image
    loads, or late images would push down the heading a link has just jumped to.
 
@@ -68,6 +68,113 @@
 	margin-top: 0.5rem;
 	font-size: var(--sl-text-sm);
 	text-align: center;
+}
+
+/* The viewer over the page */
+.book-viewer {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: rgb(0 0 0 / 0.92);
+	color: #fff;
+	overflow: hidden;
+}
+
+.book-viewer::backdrop {
+	background: none;
+}
+
+.book-viewer[open] {
+	display: grid;
+	grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.book-viewer-stage {
+	display: grid;
+	place-items: center;
+	min-height: 0;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.book-viewer-stage img {
+	max-width: none; /* the script sets the size */
+	cursor: zoom-in;
+	-webkit-touch-callout: none;
+}
+
+.book-viewer.is-zoomed .book-viewer-stage,
+.book-viewer.is-zoomed .book-viewer-stage img {
+	cursor: grab;
+}
+
+.book-viewer.is-zoomed .book-viewer-stage:active img {
+	cursor: grabbing;
+}
+
+.book-viewer-caption {
+	z-index: 1;
+	max-height: 5.5rem;
+	margin: 0;
+	padding: 0.6rem 1rem 0.8rem;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: rgb(0 0 0 / 0.8);
+	font-size: 0.875rem;
+	line-height: 1.6;
+	text-align: center;
+}
+
+.book-viewer button {
+	position: absolute;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+	border: 1px solid rgb(255 255 255 / 0.35);
+	border-radius: 50%;
+	background: rgb(20 20 20 / 0.8);
+	color: #fff;
+	font-size: 1.1rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.book-viewer button:is(:hover, :focus-visible) {
+	border-color: #fff;
+	background: var(--sl-color-accent);
+}
+
+.book-viewer .book-viewer-close {
+	top: 0.75rem;
+	right: 0.75rem;
+}
+
+.book-viewer :is(.book-viewer-prev, .book-viewer-next) {
+	top: calc(50% - 1.4rem);
+	font-size: 1.8rem;
+}
+
+.book-viewer .book-viewer-prev {
+	left: 0.75rem;
+}
+
+.book-viewer .book-viewer-next {
+	right: 0.75rem;
+}
+
+:is(.book-viewer.is-single, .book-viewer.is-zoomed) :is(.book-viewer-prev, .book-viewer-next) {
+	display: none;
 }
 
 @media print {

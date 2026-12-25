@@ -169,3 +169,43 @@ def test_unify_leaves_linked_lines_for_a_person(root: Path) -> None:
     remarks = recurring_lines.unify(root, pages, [path for _, path, _ in pages], write=True)
     assert "請手動修改" in "".join(remarks)
     assert "[盟友](/x/)" in pages[2][1].read_text(encoding="utf-8")
+
+
+def test_a_settled_finding_no_longer_blocks(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert wave.main(["start", "--size", "1"]) == 0
+    translate(root, "one")
+    judge(root, "one", {"severity": "critical", "problem": "整段順序不對"}, {"severity": "minor", "problem": "用詞", "old": "擲骰子。", "new": "擲一顆骰。"})
+    assert wave.main(["finish"]) == 1
+    page = f"{DOCS}/rules/one.md"
+    assert wave.main(["finish", "--settled", page]) == 0
+    assert "擲一顆骰。" in (root / page).read_text(encoding="utf-8")
+    kept = json.loads((root / ".state/translate/done/rules/one.md.review.json").read_text(encoding="utf-8"))
+    assert [finding["problem"] for finding in kept["settled"]] == ["整段順序不對"]
+    assert wave.main(["finish", "--settled", page]) == 1
+
+
+def test_terms_of_one_page_are_left_out_and_pairs_are_split(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert wave.main(["start", "--size", "1"]) == 0
+    translate(root, "one", report={"terms": [{"source": "Ally / Rule", "zh": "盟友／規則"}, {"source": "One", "zh": "其一"}]})
+    capsys.readouterr()
+    assert wave.main(["terms"]) == 0
+    shown = capsys.readouterr()
+    assert [line.split("\t")[:2] for line in shown.out.splitlines()[1:]] == [["Ally", "盟友"], ["Rule", "規則"]]
+    assert "One" in shown.err
+    assert wave.main(["terms", "--all"]) == 0
+    assert "One\t其一" in capsys.readouterr().out
+
+
+def test_headings_are_listed_but_not_unified(root: Path) -> None:
+    for name, title in (("one", "行動"), ("two", "行動表")):
+        page = root / f"{DOCS}/rules/{name}.md"
+        kept = root / f"data/source/rules/{name}.md"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(f"---\ntitle: X\n---\n\n## Actions\n\n{SHARED}\n", encoding="utf-8")
+        page.write_text(f"---\ntitle: 甲\n---\n\n## {title}\n\n{SHARED_ZH}\n", encoding="utf-8")
+    paths = [root / f"{DOCS}/rules/{name}.md" for name in ("one", "two")]
+    pages = [(path.relative_to(root).as_posix(), path, True) for path in paths]
+    remarks = recurring_lines.unify(root, pages, paths, write=True)
+    assert any("標題只列出不改" in remark for remark in remarks)
+    assert ["行動" in path.read_text(encoding="utf-8") for path in paths] == [True, True]
+    assert "## 行動表" in paths[1].read_text(encoding="utf-8")

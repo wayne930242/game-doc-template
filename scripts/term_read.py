@@ -20,12 +20,15 @@ from _term_lib import (
     extract_candidates,
     find_forbidden_spans,
     is_managed_term,
+    list_markdown_files,
     load_glossary,
     load_json,
     resolve_root,
     save_json,
 )
 from jsonschema import Draft202012Validator
+
+SOURCE_ROOT = PROJECT_ROOT / "data" / "source"
 
 
 def parse_args() -> argparse.Namespace:
@@ -108,6 +111,15 @@ def main() -> None:
         term_usage.append({"term": term, "count": total, "files": files})
         if total == 0:
             missing_terms.append({"term": term})
+
+    # Translated pages no longer hold the source terms; their untranslated copies in data/source/ do.
+    if missing_terms and SOURCE_ROOT.is_dir():
+        sources = {path.as_posix(): path.read_text(encoding="utf-8") for path in list_markdown_files(SOURCE_ROOT)}
+        names = {item["term"]: [item["term"], glossary[item["term"]].get("original_term")] for item in missing_terms}
+        kept = count_terms_batch(sources, list(dict.fromkeys(name for pair in names.values() for name in pair if name)))
+        missing_terms = [
+            item for item in missing_terms if not any(kept.get(name, (0, {}))[0] for name in names[item["term"]] if name)
+        ]
 
     translations = approved_translations(glossary)
     for forbidden, parent_term in forbidden_map.items():
