@@ -1,0 +1,30 @@
+---
+// 包住 Starlight 原本的側邊欄，讓瀏覽器在第一次畫出新頁面以前就把它捲到定位。
+//
+// Starlight 在側邊欄全部載入後才還原捲動位置，但規則書的側邊欄常有上百個連結，
+// 瀏覽器會在還原以前先畫出一次捲到最上面的樣子，換頁時看起來就是閃一下。
+// astro.config.mjs 的 <link rel="expect" href="#sidebar-ready"> 讓瀏覽器等到
+// 本檔最後的 #sidebar-ready 才開始畫面；不支援的瀏覽器會忽略它，行為照舊。
+import Default from '@astrojs/starlight/components/Sidebar.astro';
+---
+
+<Default />
+
+<script is:inline aria-hidden="true">
+	(() => {
+		// Starlight 只還原上一頁的捲動位置，不會去找目前這一頁的項目。從內文連結、
+		// 搜尋結果或首次進站時，該項目常在可視範圍外，這時把它捲到中間。
+		const pane = document.getElementById('starlight__sidebar');
+		const link = pane?.querySelector('a[aria-current="page"]');
+		// 讀者自己收合了所在群組時尊重他的選擇，不捲動
+		if (!link || link.closest('details:not([open])')) return;
+		const l = link.getBoundingClientRect();
+		const p = pane.getBoundingClientRect();
+		// 側邊欄沒有顯示（手機選單）時高度為 0，不處理。
+		// 只露出一部分也算看得到：讀者剛點了它，再捲動就會跳一下。
+		if (!p.height || !l.height || (l.bottom > p.top && l.top < p.bottom)) return;
+		// 直接改容器的 scrollTop，不用 scrollIntoView，後者會連整頁一起捲
+		pane.scrollTop += l.top - p.top - (p.height - l.height) / 2;
+	})();
+</script>
+<span id="sidebar-ready" hidden></span>
