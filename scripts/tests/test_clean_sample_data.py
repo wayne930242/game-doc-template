@@ -249,9 +249,11 @@ def test_idempotent_second_run(monkeypatch, tmp_path):
 def test_clean_page_records(monkeypatch, tmp_path):
     _patch_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(csd, "BOOK_PAGES", tmp_path / "docs" / "build" / "book-pages.json")
-    for name in ("data/source/a.md", "data/notes/book-errors.md", "data/page-turns.json", "docs/build/book-pages.json"):
+    monkeypatch.setattr(csd, "REDIRECTS", tmp_path / "docs" / "build" / "redirects.json")
+    for name in ("data/source/a.md", "data/notes/book-errors.md", "data/page-turns.json", "docs/build/book-pages.json", "docs/build/redirects.json"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("{\"a\": [[1]]}", encoding="utf-8")
     csd.clean_page_records(apply=True)
     assert not any((tmp_path / "data").iterdir())
     assert (tmp_path / "docs/build/book-pages.json").read_text(encoding="utf-8") == "{}\n"
+    assert (tmp_path / "docs/build/redirects.json").read_text(encoding="utf-8") == "{}\n"

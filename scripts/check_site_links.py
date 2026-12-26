@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""檢查建置結果（docs/dist）裡的站內連結與錨點是否都存在。
+"""檢查建置結果（docs/dist）裡的站內連結與錨點是否都存在，以及內文裡的網址有沒有把後面的中文也吃進去。
 
 用法：
     (cd docs && bun run build) && uv run python scripts/check_site_links.py
@@ -17,19 +17,27 @@ import sys
 from collections.abc import Sequence
 from html import unescape
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import SplitResult, unquote, urljoin, urlsplit
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
 from generate_nav import deployment_base_path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ID = re.compile(r"""\b(?:id|name)=(?:"([^"]*)"|'([^']*)')""")
-HREF = re.compile(r"""<a\b[^>]*?\bhref=(?:"([^"]*)"|'([^']*)')""")
+LINK = re.compile(r"""<a\b[^>]*?\bhref=(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>""", re.S)
 
 
 def base_path(root: Path) -> str:
     style = root / "style-decisions.json"
     return deployment_base_path(json.loads(style.read_text(encoding="utf-8"))).rstrip("/") if style.is_file() else ""
+
+
+def swallowed_text(url: SplitResult, label: str) -> bool:
+    """Whether a bare address in the text, which Markdown makes a link by itself, ran on into the words after it.
+    Those are part of the address and of what the link shows; 「[網址](https://…)」 may lead to an address in Chinese."""
+    shown = unquote(re.sub(r"<[^>]*>|^https?://", "", unescape(label).strip()))
+    bare = unquote(url.geturl()).partition("//")[2]
+    return not unquote(url.netloc).isascii() or (shown == bare and not bare.isascii())
 
 
 def broken_links(dist: Path, base: str = "") -> tuple[int, list[str]]:
@@ -45,9 +53,11 @@ def broken_links(dist: Path, base: str = "") -> tuple[int, list[str]]:
 
     bad: list[str] = []
     for route, (text, _) in sorted(pages.items()):
-        for href in sorted({unescape(a or b) for a, b in HREF.findall(text)}):
+        for href, label in sorted({unescape(a or b): label for a, b, label in LINK.findall(text)}.items()):
             url = urlsplit(href)
             if url.scheme or url.netloc:
+                if url.scheme in ("http", "https", "") and swallowed_text(url, label):
+                    bad.append(f"{route}: 網址把後面的文字也吃進去了，請寫成 [文字](網址)：{unquote(href)}")
                 continue
             target, anchor = unquote(url.path), unquote(url.fragment)
             if not target:

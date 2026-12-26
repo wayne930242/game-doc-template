@@ -262,6 +262,8 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 
    翻譯途中或完成後要再加一本書，照 `chapter-split` 的〈Add a book midway〉進行；已有的譯文、進度與翻譯脈絡都會保留。
 
+   網站發布後若要重新分頁、合併或改名，先記下上次發布的 commit，改完後執行 `uv run python scripts/page_moves.py --since <commit> --write`：它會依內文找出每個舊網址現在的位置，讀者的書籤會自動轉到新的頁面。分頁方式可用 `uv run python scripts/check_menu.py` 檢查。
+
 10. 建置與部署  
     完整執行 `translate all` 時會自動重建導覽、執行 `bun run build` 並驗證搜尋索引。確認 `docs/dist/` 後部署——Public 專案優先用 GitHub Pages，需要密碼保護或私有部署則用 Vercel；也可匯出到集中放書的 host 網站。詳見〈部署〉章節。
 

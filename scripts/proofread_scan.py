@@ -119,13 +119,19 @@ class Page:
     links: list[tuple[int, str]] = field(default_factory=list)
 
 
-def add_anchor(anchors: set[str], text: str) -> None:
+def add_anchor(anchors: set[str], text: str) -> str:
     base = ''.join(c for c in text.lower() if c.isalnum() or c in '- ').replace(' ', '-')
     slug, n = base, 0
     while slug in anchors:
         n += 1
         slug = f'{base}-{n}'
     anchors.add(slug)
+    return slug
+
+
+def heading_text(block: Token) -> str:
+    return ''.join(' ' if t.type == 'softbreak' else t.content
+                   for t in block.children or [] if t.type != 'html_inline').strip()
 
 
 def inline_lines(block: Token, first: int) -> Iterator[tuple[int, list[Token]]]:
@@ -205,8 +211,7 @@ def parse_page(path: Path, bilingual: bool) -> Page:
         elif block.type == 'inline' and block.map:
             first = offset + block.map[0] + 1
             if level:
-                text = ''.join(' ' if t.type == 'softbreak' else t.content
-                               for t in block.children or [] if t.type != 'html_inline').strip()
+                text = heading_text(block)
                 if title and text == title:
                     add(first, 'title_heading', 'FAIL', f'內文標題與頁面標題相同：{text}')
                 if is_level_gap(levels, headings):

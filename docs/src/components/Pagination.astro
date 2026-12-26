@@ -1,0 +1,85 @@
+---
+// 上一頁／下一頁。與 Starlight 原本的元件相同，只多一件事：
+// 連到另一本書時，在「上一頁」「下一頁」旁邊標出那本書的名稱。
+// 書名與頁碼標記用的相同，取自 build/book-pages.json（scripts/page_marks.py）；只有一本書時沒有書名。
+import { Icon } from '@astrojs/starlight/components';
+import { bookName } from '../../build/book-pages.mjs';
+import { contentId } from '../../build/sidebar-menu.mjs';
+
+const { id, pagination } = Astro.locals.starlightRoute;
+const here = bookName(id);
+
+const links = [
+	{ rel: 'prev', icon: 'left-arrow', text: Astro.locals.t('page.previousLink'), page: pagination.prev },
+	{ rel: 'next', icon: 'right-arrow', text: Astro.locals.t('page.nextLink'), page: pagination.next },
+] as const;
+---
+
+<div class="pagination-links print:hidden">
+	{
+		links.map(({ rel, icon, text, page }) => {
+			if (!page) return null;
+			const book = bookName(contentId(page.href, import.meta.env.BASE_URL));
+			return (
+				<a href={page.href} rel={rel}>
+					<Icon name={icon} size="1.5rem" />
+					<span>
+						{text}
+						{book && book !== here && <span class="link-book">{book}</span>}
+						<br />
+						<span class="link-title">{page.label}</span>
+					</span>
+				</a>
+			);
+		})
+	}
+</div>
+
+<style>
+	@layer starlight.core {
+		.pagination-links {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+			gap: 1rem;
+		}
+
+		a {
+			display: flex;
+			align-items: center;
+			justify-content: flex-start;
+			gap: 0.5rem;
+			width: 100%;
+			flex-basis: calc(50% - 0.5rem);
+			flex-grow: 1;
+			border: 1px solid var(--sl-color-gray-5);
+			border-radius: 0.5rem;
+			padding: 1rem;
+			text-decoration: none;
+			color: var(--sl-color-gray-2);
+			box-shadow: var(--sl-shadow-md);
+			overflow-wrap: anywhere;
+		}
+		[rel='next'] {
+			justify-content: end;
+			text-align: end;
+			flex-direction: row-reverse;
+		}
+		a:hover {
+			border-color: var(--sl-color-gray-2);
+		}
+
+		.link-book {
+			color: var(--sl-color-text-accent);
+		}
+
+		.link-title {
+			color: var(--sl-color-white);
+			font-size: var(--sl-text-2xl);
+			line-height: var(--sl-line-height-headings);
+		}
+
+		svg {
+			flex-shrink: 0;
+		}
+	}
+</style>

@@ -209,6 +209,26 @@ def test_whole_site_link_check(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "找不到頁面 /books/demo/none/" in out and "找不到錨點 #nope" in out and "4 個壞連結" in out
 
 
+def test_an_address_that_swallowed_the_text_after_it_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = site(tmp_path)
+    (root / "docs/dist/index.html").write_text(
+        '<a href="http://www.example.com%E3%80%82%E5%BE%8C%E9%9D%A2">www.example.com。後面</a>'
+        '<a href="https://example.com/a%E8%AB%8B%E8%A6%8B">https://example.com/a請見</a>'
+        '<a href="https://example.com/a">https://example.com/a</a><a href="mailto:a@example.com">寫信</a>'
+        '<a href="https://zh.wikipedia.org/wiki/%E9%BE%8D">維基百科的龍</a>', encoding="utf-8")
+    assert check_site_links.main([], root) == 1
+    out = capsys.readouterr().out
+    assert "www.example.com。後面" in out and "example.com/a請見" in out and "2 個壞連結" in out
+
+
+def test_books_are_named_without_page_numbers_too(tmp_path: Path) -> None:
+    config = {"chapters": {"core": {"source": "a.md", "title": "核心"}, "atlas": {"source": "b.md", "title": "地圖集"}}}
+    root = project(tmp_path, config)
+    assert page_marks.main(["--write"], root) == 0
+    marks = json.loads((root / "docs/build/book-pages.json").read_text(encoding="utf-8"))
+    assert marks == {"_books": {"core": "核心", "atlas": "地圖集"}}
+
+
 def test_two_books_in_one_chapter_have_their_own_names_and_numbers(tmp_path: Path) -> None:
     config = {"chapters": {"starter": {"title": "新手套組", "files": {
         "players": {"title": "玩家", "page_offset": 10, "book_name": "玩家手冊", "files": {"rules": {"pages": [11, 13]}}},

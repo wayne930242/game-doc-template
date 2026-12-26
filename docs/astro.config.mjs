@@ -62,7 +62,7 @@ export default defineConfig({
 			// TODO: 根據您的內容結構修改
 			// ============================================
 			sidebar: [],
-			components: { Sidebar: './src/components/Sidebar.astro' },
+			components: { Pagination: './src/components/Pagination.astro', Sidebar: './src/components/Sidebar.astro' },
 			plugins: [starlightAutoSidebar()],
 			// 整理左側選單；工具頁（角色卡等）不排進規則的上下頁
 			routeMiddleware: './src/route-data.ts',

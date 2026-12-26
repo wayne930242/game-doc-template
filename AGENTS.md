@@ -33,6 +33,7 @@ Converts PDF game rulebooks into a Traditional Chinese (zh-TW) documentation sit
 | `data/source/` | Untranslated copy of every translated page, same path as the page |
 | `data/notes/` | Names to confirm and suspected book errors, for the user |
 | `data/page-turns.json`, `docs/build/book-pages.json` | Printed page numbers: recorded when splitting, placed by `page_marks.py` |
+| `docs/build/redirects.json` | Old addresses of moved pages, written by `page_moves.py` |
 | `docs/src/content/docs/` | Site pages (bilingual mode: `bilingual/` below it) |
 | `scripts/`, `scripts/tests/` | Processing scripts and their pytest suite |
 
