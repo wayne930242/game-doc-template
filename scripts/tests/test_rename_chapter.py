@@ -153,3 +153,14 @@ def test_home_page_settings_follow(tmp_path):
     home = json.loads(path.read_text(encoding="utf-8"))["home"]
     assert [page["link"] for page in home["common"]] == ["/book-index/terms/", "/indexed/"]
     assert home["sections"] == {"book-index": "查詢"}
+
+
+def test_old_addresses_lead_to_the_new_ones(tmp_path):
+    make_project(tmp_path)
+    write_json(tmp_path / "docs/build/redirects.json", {"/terms/": "/index/#名詞"})
+    assert main(["--from", "index", "--to", "book-index"], tmp_path) == 0
+    redirects = json.loads((tmp_path / "docs/build/redirects.json").read_text(encoding="utf-8"))
+    assert redirects == {"/index/": "/book-index/", "/terms/": "/book-index/#名詞"}
+    assert main(["--from", "book-index", "--to", "terms"], tmp_path) == 0
+    redirects = json.loads((tmp_path / "docs/build/redirects.json").read_text(encoding="utf-8"))
+    assert redirects == {"/book-index/": "/terms/", "/index/": "/terms/"}

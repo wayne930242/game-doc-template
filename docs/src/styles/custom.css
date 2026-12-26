@@ -775,3 +775,13 @@ i {
 .sl-markdown-content tr:has(td img) td {
   vertical-align: middle;
 }
+
+/* 骰子表：第一欄的「13–14」不拆成兩行；一格裡有幾個骰子結果時，各自一行並留一點間隔 */
+.sl-markdown-content td:first-child {
+  min-width: 4.5rem;
+}
+
+.sl-markdown-content td br + strong {
+  display: inline-block;
+  margin-top: 0.4em;
+}

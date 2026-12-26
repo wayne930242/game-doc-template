@@ -11,6 +11,7 @@
 - `data/translation-context.json` 的章節鍵與 `id`（原本指紋一致時同步更新章節指紋）
 - `data/source/` 的原文、`data/page-turns.json` 與 `docs/build/book-pages.json` 的頁碼紀錄
 - 內容中指向該章節的絕對路由連結（含或不含 deployment base path）
+- `docs/build/redirects.json`：舊網址自動轉到新網址
 
 完成後請執行 `uv run python scripts/generate_nav.py` 重建首頁與側邊欄。
 
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import page_marks
+import page_moves
 from generate_nav import deployment_base_path, is_generated_home, stamp_home
 from init_create_progress import chapter_id_from_path
 from split_chapters import RESERVED_SECTION_SLUGS, dump_turns
@@ -177,6 +179,16 @@ def rename_home_links(root: Path, old: str, new: str) -> int:
     return len(pages) + (old in blurbs)
 
 
+def redirect_old_pages(root: Path, prefix: str, old: str, new: str) -> int:
+    """Lead the old address of every page of the chapter to the new one."""
+    lead = page_moves.route_of(f"{prefix}/index.md".removeprefix(page_moves.DOCS_DIR))
+    present = page_moves.current_pages(root)
+    moves = {f"{lead}{old}{route.removeprefix(f'{lead}{new}')}": route for route in present if route.startswith(f"{lead}{new}/")}
+    redirects, _ = page_moves.merge(page_moves.read_redirects(root), moves, set(present))
+    page_moves.write_redirects(root, redirects)
+    return len(moves)
+
+
 def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
     if not SLUG_PATTERN.match(new) or new in RESERVED_SECTION_SLUGS:
         raise RenameError(f"新 slug 必須是 kebab-case 且非保留字：{new}")
@@ -230,6 +242,7 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
     style_path = root / STYLE_FILE
     base_path = deployment_base_path(read_json(style_path)) if style_path.is_file() else ""
     counts["link_files"], counts["links"] = rewrite_links(root / prefix, old, new, base_path)
+    counts["redirects"] = redirect_old_pages(root, prefix, old, new)
     return counts
 
 

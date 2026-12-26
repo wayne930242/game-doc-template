@@ -22,6 +22,14 @@ export function tidyMenu(sidebar) {
 	return sidebar.map((entry) => tidy(entry, 0, long));
 }
 
+/** The links just before and after the current page in the menu, among those that `keep` lets through; undefined when the page is not listed. */
+export function neighbours(sidebar, keep = () => true) {
+	const flat = (entries) => entries.flatMap((entry) => (entry.type === 'group' ? flat(entry.entries) : keep(entry) ? [entry] : []));
+	const links = flat(sidebar);
+	const at = links.findIndex((entry) => entry.isCurrent);
+	return at < 0 ? undefined : { prev: links[at - 1], next: links[at + 1] };
+}
+
 /** The id a content page would have at this address: 「/repo/rules/combat/」 → 「rules/combat」 on a site under 「/repo」. */
 export function contentId(address, base = '/') {
 	const [route, root] = [decodeURI(address).replace(/[?#].*$/, ''), base.replace(/\/+$/, '')];

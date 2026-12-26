@@ -23,7 +23,7 @@ Scan `data/markdown/*_pages.md` and resolve `$ARGUMENTS` or the caller’s scope
 ### 2. Plan in order
 Freeze source pages, style decisions, existing map and docs tree. Dispatch the work units below in order: topology across all sources, then TOC and wordcount per PDF. Use `.state/chapter-split/topology.draft.json` and `.state/chapter-split/chapters.draft.json`; isolate per-source config drafts in multi-PDF runs. Collect each result before its successor takes ownership; planners never write the final map.
 
-The printed contents of the book decide pages, menu and nesting: one page per entry, short sub-entries together on the page of their parent, no joined titles. `uv run python scripts/pdf_contents.py <pdf>` lists the bookmarks when the PDF has them. An entry that starts in the middle of a page carries `starts_at`, the heading as printed.
+The printed contents of the book decide pages, menu and nesting: one page per entry, a chapter of up to about 4,500 words (7,000 Chinese characters) whole on one page, items that stand on their own on a page each, lists of rules entries never cut, no joined titles (「甲～乙」). `uv run python scripts/pdf_contents.py <pdf>` lists the bookmarks when the PDF has them. An entry that starts in the middle of a page carries `starts_at`, the heading as printed.
 
 Use source TOC/subheadings; keep top-level routes stable and put subdivisions in nested `files` paths such as `equipment/weapons`. Numbered parts are valid only for actual source headings. Without trustworthy subheadings, retain the oversized chapter and flag it. Collapse a thin landing plus one real page; single-page sections become direct links, not one-item groups.
 
@@ -64,6 +64,12 @@ The home page is written from `chapters.json` and the `site` and `home` settings
 Gate: `uv run python scripts/generate_nav.py` exits 0 after a successful split.
 
 ### 5. Validate and hand off
+```bash
+uv run python scripts/check_menu.py
+```
+It fails on repeated address parts and joined titles, and lists skipped numbers and short chapters that are divided. Compare each reminder with the book: a number the book itself skips stays as it is. Run it again once the titles are translated.
+Gate: `check_menu.py` exits 0 and every reminder is explained.
+
 Check that sibling headings have the same level on every page and across pages, heading continuity, complete page coverage, image paths and frontmatter. At **every** file boundary inspect the first block after frontmatter: a bare numbered row starting above 1 can be a continued table or list. Move orphaned rows back to the owning file in its exact format. Stop on repeated structural damage or irreconcilable navigation. Preview if needed:
 ```bash
 cd docs && bun dev
@@ -88,6 +94,15 @@ uv run python scripts/translation_context.py extend
 uv run python scripts/translation_context.py finalize
 ```
 Gate: `translation_context.py finalize` exits 0; continue with `/translate`.
+
+## Change the pages of a published site
+
+Readers have links to the old addresses. After moving, merging or renaming pages, name the commit that was last published:
+```bash
+uv run python scripts/page_moves.py --since <commit> --write
+```
+It finds the text of every page that is gone and leads its address to the new place (`docs/build/redirects.json`; the build turns it into pages that work on any host). Name the ones it cannot find with `--set <old> <new>`. `rename_chapter.py` records its own. Then fix the links inside the site: they must point to the new addresses, not to the redirects.
+Gate: `page_moves.py` exits 0, and after a build `check_site_links.py` too.
 
 ## Invariants
 

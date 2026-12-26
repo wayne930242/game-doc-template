@@ -30,6 +30,7 @@ Gate: `progress_read.py` exits 0.
 Check `docs/astro.config.mjs` sidebar group labels and the site homepage at `docs/src/content/docs/index.mdx` (or `index.md`) **regardless of mode or chapter scope**.
 Check that 「遊戲時常查」 and 「工具」 on the homepage list the pages players need and that every book has its cover or card. Change the choice with `style_decisions.py set-home` and `generate_nav.py`; a homepage edited by hand is kept as it is.
 The tab icon `docs/public/favicon.svg` must be the site's own; the blue globe of the template is a WARN.
+Run `uv run python scripts/check_menu.py`: what it marks ❌ is a FAIL; compare its reminders (skipped numbers, short chapters that are divided) with the book.
 Untranslated sidebar labels, hero `actions[].text`, and `LinkCard` or `Card` titles are FAILs; untranslated card descriptions are WARNs.
 Allow English names only where the glossary or naming policy supports them.
 

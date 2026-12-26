@@ -51,7 +51,7 @@ tesseract --list-langs
 
 ## 腳本清單
 
-以下依用途分類列出 `scripts/` 下全部 55 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
+以下依用途分類列出 `scripts/` 下全部 57 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
 
 ### 提取與章節
 
@@ -63,9 +63,11 @@ tesseract --list-langs
 | `pdf_contents.py` | 列出 PDF 書籤裡的目錄（層級、標題、PDF 頁碼），供切章時照原書目錄分頁 |
 | `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx`（封面架、遊戲時常查、工具）並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；手動改過的首頁會保留不動，`--home` 才重新產生。`chapters.json` 最上層的 `sidebar_links`（`label`、`link`、`description`）供角色卡等工具頁使用，排在側邊欄最後與首頁的「工具」 |
 | `make_cover.py` | 把 PDF 封面存成首頁書架的圖 `docs/src/assets/covers/<slug>.webp`，並移除頁緣的購買者資訊 |
-| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始與所屬書名（多本書時），寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
+| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始與所屬書名（多本書時，跨書的上一頁／下一頁也用這個書名），寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
 | `link_page_refs.py` | 把「第 60 頁」「第 207 頁的「隱形」」變成站內連結（需要頁碼標記與最新的建置結果） |
-| `check_site_links.py` | 檢查 `docs/dist` 整站的站內連結與錨點，有壞連結時 exit 1 |
+| `check_site_links.py` | 檢查 `docs/dist` 整站的站內連結與錨點，以及內文網址有沒有把後面的中文吃進去，有問題時 exit 1 |
+| `check_menu.py` | 檢查分頁與選單：重複的網址、「甲～乙」這類併在一起的標題（exit 1），並提醒跳號與切得太細的短章 |
+| `page_moves.py` | 改了分頁或網址後，依內文找出舊網址現在的位置，寫入 `docs/build/redirects.json`，建置時產生轉址頁；`--since <commit>` 指定讀者看過的版本，`--set <舊> <新>` 自行指定 |
 | `export_site.py` | 以 `deployment.base_path` 建置網站，匯出靜態輸出與 `book.json` 供 blog 併入 `/books/<slug>/`；`--archive` 另產生 release 封存檔 |
 | `clean_sample_data.py` | 清除範本／範例資料，供 `new-project` 自動執行或既有專案手動重置 |
 
@@ -109,7 +111,7 @@ tesseract --list-langs
 | `convert_translated_symbol_glyphs.py` | 依英文原文分類決策與結構錨點比對，轉換已翻譯 Markdown 中殘留的裝飾符號字型字元 |
 | `strip_artifact_headings.py` | 修復既有專案：移除提取結果、章節、譯稿與草稿中的版面裝飾標題（如 `###### iz`） |
 | `convert_web_images.py` | 修復既有專案：把瀏覽器無法顯示的提取圖片（如 `.jpx`）轉成 PNG，並更新 manifest 與 Markdown 引用 |
-| `rename_chapter.py` | 重新命名頂層章節 slug（如保留字 `index` → `book-index`），同步 `chapters.json`、進度、草稿 manifest、翻譯脈絡與內部連結 |
+| `rename_chapter.py` | 重新命名頂層章節 slug（如保留字 `index` → `book-index`），同步 `chapters.json`、進度、草稿 manifest、翻譯脈絡與內部連結，舊網址自動轉到新網址 |
 | `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 先把原文留在 `data/source/`，寫回後印出禁用詞與結構警告 |
 | `bilingual_prep.py` | 將來源英文 Markdown 轉換為含佔位符的雙語翻譯草稿 |
 

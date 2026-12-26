@@ -9,7 +9,8 @@ Usage:
 `split_chapters.py` records in data/page-turns.json how the text of every PDF page begins. This script
 finds those beginnings in the source text, goes to the same place in the translation and writes down the
 printed page number there. The printed number is the PDF page minus `page_offset` in chapters.json, set for
-the whole book, per top-level chapter or per group inside one. Without `page_offset` nothing is marked and the site shows no numbers.
+the whole book, per top-level chapter or per group inside one. Without `page_offset` nothing is marked and the site shows no numbers;
+the names of the books are still written when there are several, for the links that lead from one book into another.
 Run it again after text edits; translation_completion.py does so before it builds the site.
 """
 
@@ -203,7 +204,7 @@ def _sources(config: dict[str, Any]) -> Counter[str]:
 
 
 def book_names(config: dict[str, Any]) -> dict[str, str]:
-    """Names shown beside the numbers when one site holds several books, by folder: `book_name`, or the title of
+    """Names shown beside the numbers and on links into another book when one site holds several, by folder: `book_name`, or the title of
     a top-level chapter that is the only one from its source."""
     chapters = {slug: entry for slug, entry in config.get("chapters", {}).items() if isinstance(entry, dict)}
     sources = _sources(config)
@@ -219,8 +220,10 @@ def book_names(config: dict[str, Any]) -> dict[str, str]:
 def build(root: Path) -> tuple[dict[str, Any], list[str]]:
     """Return the content of book-pages.json and the remarks to print."""
     config = json.loads((root / CHAPTERS).read_text(encoding="utf-8"))
+    names = book_names(config)
+    books = {"_books": names} if names else {}
     if not (root / TURNS).is_file():
-        return {}, [f"沒有 {TURNS}：請執行 split_chapters.py --turns-only"] if _any_offset(config) else []
+        return books, [f"沒有 {TURNS}：請執行 split_chapters.py --turns-only"] if _any_offset(config) else []
     recorded = json.loads((root / TURNS).read_text(encoding="utf-8"))
     marks: dict[str, Any] = {}
     remarks: list[str] = []
@@ -245,11 +248,10 @@ def build(root: Path) -> tuple[dict[str, Any], list[str]]:
         if guessed:
             remarks.append(f"{key}：原書第 {'、'.join(map(str, guessed))} 頁的位置是推算的，請確認")
     pages = [key.removeprefix("bilingual/") for key in marks]
-    names = {folder: name for folder, name in book_names(config).items() if any(page.startswith(f"{folder}/") for page in pages)}
     if len(_sources(config)) > 1 or names:
         for slug in sorted({page.split("/")[0] for page in pages if not any(page.startswith(f"{folder}/") for folder in names)}):
             remarks.append(f"{slug}：網站收錄多本書，但這一章沒有書名，頁面只會顯示「原書」；請在 chapters.json 設定 book_name")
-    return ({"_books": names} if names else {}) | marks, remarks
+    return books | marks, remarks
 
 
 def _any_offset(config: dict[str, Any]) -> bool:
@@ -299,7 +301,7 @@ def main(argv: Sequence[str] | None = None, root: Path = PROJECT_ROOT) -> int:
     count = sum(len(value) for key, value in marks.items() if key != "_books")
     for remark in remarks:
         print(f"⚠️ {remark}")
-    if not marks:
+    if not count:
         print("沒有頁碼可標示（chapters.json 沒有 page_offset 時，網站不顯示原書頁碼）")
     if args.write:
         text = dump(marks)
@@ -309,7 +311,7 @@ def main(argv: Sequence[str] | None = None, root: Path = PROJECT_ROOT) -> int:
             for cache in RENDER_CACHES:
                 (root / cache).unlink(missing_ok=True)
         print(f"✓ {MARKS}：{count} 個頁碼標記")
-    elif marks:
+    elif count:
         print(f"{count} 個頁碼標記；加上 --write 寫入")
     return 0
 
