@@ -603,7 +603,7 @@ class TestMainSideEffects:
 
         loaded: list[Path] = []
         monkeypatch.setattr(sc, "load_config", lambda path: loaded.append(path) or {"chapters": {}})
-        monkeypatch.setattr(sc, "split_chapters", lambda config, project_root: None)
+        monkeypatch.setattr(sc, "split_chapters", lambda config, project_root, **options: None)
 
         main()
 
@@ -634,3 +634,52 @@ class TestValidateSectionSlugs:
         with pytest.raises(ValueError, match="book-index"):
             split_chapters(config, tmp_path)
         assert not (tmp_path / "docs").exists()
+
+
+class TestPagesSharedByFiles:
+    """One page per entry of the printed contents, also when several entries start on one page of the book."""
+
+    SOURCE = (
+        "<!-- PAGE 1 -->\n\n## Attack\n\nRoll to hit.\n\n"
+        "<!-- PAGE 2 -->\n\nKeep rolling.\n\n### Damage\n\nRoll damage.\n\n### Healing\n\nRest a night.\n\n"
+        "<!-- PAGE 3 -->\n\nOr see a doctor.\n"
+    )
+
+    def split(self, root: Path, files: dict) -> dict[str, str]:
+        (root / "data/markdown").mkdir(parents=True)
+        (root / "data/markdown/book_pages.md").write_text(self.SOURCE, encoding="utf-8")
+        config = {
+            "source": "data/markdown/book_pages.md",
+            "output_dir": "docs/src/content/docs",
+            "chapters": {"combat": {"title": "Combat", "order": 1, "files": files}},
+        }
+        split_chapters(config, root)
+        folder = root / "docs/src/content/docs/combat"
+        return {path.stem: path.read_text(encoding="utf-8").split("---\n", 2)[2].strip() for path in folder.glob("*.md")}
+
+    def test_each_file_stops_where_the_next_one_starts(self, tmp_path):
+        found = self.split(tmp_path, {
+            "attack": {"title": "攻擊", "order": 0, "pages": [1, 2]},
+            "damage": {"title": "傷害", "order": 1, "pages": [2, 2], "starts_at": "Damage"},
+            "healing": {"title": "治療", "order": 2, "pages": [2, 3], "starts_at": "Healing"},
+        })
+        assert found == {
+            "attack": "## Attack\n\nRoll to hit.\n\nKeep rolling.",
+            "damage": "### Damage\n\nRoll damage.",
+            "healing": "### Healing\n\nRest a night.\n\nOr see a doctor.",
+        }
+        turns = json.loads((tmp_path / "data/page-turns.json").read_text(encoding="utf-8"))
+        assert [turn[0] for turn in turns["combat/healing"]] == [2, 3]
+        assert turns["combat/healing"][0][1][0] == "#Healing"
+
+    def test_text_above_the_first_start_is_not_lost(self, tmp_path):
+        found = self.split(tmp_path, {
+            "attack": {"title": "攻擊", "order": 0, "pages": [1, 1]},
+            "damage": {"title": "傷害", "order": 1, "pages": [2, 2], "starts_at": "Damage"},
+            "healing": {"title": "治療", "order": 2, "pages": [2, 3], "starts_at": "Healing"},
+        })
+        assert found["damage"].startswith("Keep rolling.\n\n### Damage")
+
+    def test_unknown_start_lists_the_headings_of_the_page(self, tmp_path):
+        with pytest.raises(ValueError, match="PDF 第 2 頁找不到 starts_at「Poison」；這一頁的標題：Damage、Healing"):
+            self.split(tmp_path, {"poison": {"title": "毒", "order": 0, "pages": [2, 3], "starts_at": "Poison"}})

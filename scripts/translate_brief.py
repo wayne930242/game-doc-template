@@ -3,10 +3,12 @@
 
 Usage:
     uv run python scripts/translate_brief.py <target_file> --draft <draft_path> [--out <file>]
+    uv run python scripts/translate_brief.py <target_file> --draft <draft_path> --review [--out <file>]
     uv run python scripts/translate_brief.py <bilingual_draft> --reference-only [--out <file>]
 
-Render the chapter translator prompt, or just its glossary and style for a bilingual
-filler. Without --out the result goes to stdout.
+Render the chapter translator prompt, the reviewer prompt with the finished draft, or just the glossary
+and style for a bilingual filler. Without --out the result goes to stdout. `wave.py` renders the first two
+for a whole wave.
 """
 
 from __future__ import annotations
@@ -19,7 +21,9 @@ from pathlib import Path
 from typing import Any
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
+from _source_pages import DOCS_DIR
 from _term_lib import count_terms_batch
+from recurring_lines import known_lines
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CONTEXT_PATH = Path("data/translation-context.json")
@@ -27,6 +31,8 @@ GLOSSARY_PATH = Path("glossary.json")
 STYLE_PATH = Path("style-decisions.json")
 STYLE_GUIDE_PATH = Path(".agents/skills/translate/translator-style.md")
 PROMPT_PATH = Path(".agents/skills/translate/translator-prompt.md")
+REVIEW_PROMPT_PATH = Path(".agents/skills/translate/semantic-reviewer-prompt.md")
+PLACEHOLDER = re.compile(r"<([A-Z_]+)>")
 QUALIFIER = re.compile(r"\s*\([^()]*\)\s*$")
 
 
@@ -96,6 +102,56 @@ def _reference(root: Path, text: str) -> str:
     ])
 
 
+def report_path(draft: Path) -> Path:
+    """Where the translator writes proposed terms, names to confirm and suspected errors in the book."""
+    return draft.with_name(f"{draft.name}.report.json")
+
+
+def review_path(draft: Path) -> Path:
+    """Where the reviewer writes findings with exact replacements."""
+    return draft.with_name(f"{draft.name}.review.json")
+
+
+def scratch_dir(draft: Path) -> Path:
+    """A folder for the helper files of one translator, so that parallel workers do not overwrite each other's."""
+    path = draft.with_name(f"{draft.name}.scratch")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _fenced(text: str) -> str:
+    fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", text)), default=0) + 1)
+    return f"{fence}markdown\n{text}{'' if text.endswith(chr(10)) else chr(10)}{fence}"
+
+
+def _render(root: Path, prompt: Path, fields: dict[str, str]) -> str:
+    template = _read(root / prompt)
+    if set(PLACEHOLDER.findall(template)) != fields.keys():
+        raise BriefError(f"check template placeholders in {root / prompt}: expected {', '.join(fields)}")
+    # Substitute once: source and glossary text may themselves contain placeholders.
+    return PLACEHOLDER.sub(lambda match: fields[match[1]], template)
+
+
+def _relative(root: Path, target: Path) -> str:
+    try:
+        return target.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return target.as_posix()
+
+
+def build_review_brief(root: Path, target: Path, draft: Path) -> str:
+    text = _read(target)
+    return _render(root, REVIEW_PROMPT_PATH, {
+        "ABSOLUTE_TARGET_FILE": str(target.resolve()),
+        "ABSOLUTE_DRAFT_FILE": str(draft.resolve()),
+        "ABSOLUTE_REVIEW_FILE": str(review_path(draft.resolve())),
+        "CHAPTER_CONTEXT_JSON": _block(chapter_context(root, target)),
+        "GLOSSARY_AND_STYLE": _reference(root, text),
+        "SOURCE_CONTENT": _fenced(text),
+        "DRAFT_CONTENT": _fenced(_read(draft)),
+    })
+
+
 def build_brief(root: Path, target: Path, draft: Path | None, source: Path | None = None) -> str:
     source_path = (source or target).resolve()
     if draft is not None and source_path == draft.resolve():
@@ -105,23 +161,18 @@ def build_brief(root: Path, target: Path, draft: Path | None, source: Path | Non
     if draft is None:
         return reference + "\n"
 
-    template = _read(root / PROMPT_PATH)
-    fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", text)), default=0) + 1)
-    if not text.endswith("\n"):
-        text += "\n"
-    fields = {
+    known = known_lines(root, _relative(root, target)) if _relative(root, target).startswith(DOCS_DIR) else {}
+    return _render(root, PROMPT_PATH, {
         "ABSOLUTE_TARGET_FILE": str(source_path),
         "ABSOLUTE_DRAFT_FILE": str(draft.resolve()),
+        "ABSOLUTE_REPORT_FILE": str(report_path(draft.resolve())),
+        "ABSOLUTE_SCRATCH_DIR": str(scratch_dir(draft.resolve())),
         "DRAFT_PATH_JSON": json.dumps(str(draft.resolve()), ensure_ascii=False),
         "CHAPTER_CONTEXT_JSON": _block(chapter_context(root, target)),
         "GLOSSARY_AND_STYLE": reference,
-        "SOURCE_CONTENT": f"{fence}markdown\n{text}{fence}",
-    }
-    # Substitute once: source and glossary text may themselves contain placeholders.
-    placeholders = re.compile(r"<([A-Z_]+)>")
-    if set(placeholders.findall(template)) != fields.keys():
-        raise BriefError(f"check template placeholders in {root / PROMPT_PATH}: expected {', '.join(fields)}")
-    return placeholders.sub(lambda match: fields[match[1]], template)
+        "KNOWN_LINES": "\n".join(f"- {source}\n  {translated}" for source, translated in known.items()) or "None.",
+        "SOURCE_CONTENT": _fenced(text),
+    })
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,14 +181,17 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--draft", type=Path, help="registered draft path (draft.py path)")
     mode.add_argument("--reference-only", action="store_true", help="emit only glossary and style for a bilingual filler")
+    parser.add_argument("--review", action="store_true", help="with --draft: emit the reviewer brief for the finished draft")
     parser.add_argument("--source", type=Path, help="text to freeze and match glossary against (default: target_file)")
     parser.add_argument("--out", type=Path, help="write the brief here instead of stdout")
     parser.add_argument("--project-root", type=Path, default=PROJECT_ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     root = args.project_root.resolve()
     target = args.target_file if args.target_file.is_absolute() else root / args.target_file
+    if args.review and not args.draft:
+        parser.error("--review needs --draft")
     try:
-        brief = build_brief(root, target, args.draft, args.source)
+        brief = build_review_brief(root, target, args.draft) if args.review else build_brief(root, target, args.draft, args.source)
     except BriefError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

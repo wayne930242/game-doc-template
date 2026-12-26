@@ -81,7 +81,7 @@ def source_translation_warnings(repo: Path) -> list[str]:
             continue
         match = indicator.search(path.read_text(encoding="utf-8", errors="replace"))
         if match:
-            matches.append(f"{path.relative_to(repo)}: {match.group(0)[:60]}")
+            matches.append(f"{path.relative_to(repo).as_posix()}: {match.group(0)[:60]}")
     return matches[:10] + ([f"and {len(matches) - 10} more files"] if len(matches) > 10 else [])
 
 
@@ -90,10 +90,10 @@ def site_images(repo: Path, index_path: Path, index_text: str) -> dict[str, str]
     found = {}
     hero = re.search(r"^\s+file:\s*['\"]?([^'\"\s]+)", index_text, re.MULTILINE)
     if hero and (index_path.parent / hero.group(1)).resolve().is_file():
-        found["hero"] = str((index_path.parent / hero.group(1)).resolve().relative_to(repo))
+        found["hero"] = (index_path.parent / hero.group(1)).resolve().relative_to(repo).as_posix()
     og = sorted((repo / "docs/public").glob("og-image.*")) if (repo / "docs/public").is_dir() else []
     if og:
-        found["og"] = str(og[0].relative_to(repo))
+        found["og"] = og[0].relative_to(repo).as_posix()
     return found
 
 
@@ -210,14 +210,18 @@ def migrate(
     style["deployment"] = {"target": "blog", "base_path": f"/books/{slug}"}
     config_path = repo / "docs/astro.config.mjs"
     config = config_path.read_text(encoding="utf-8")
+    updated = update_astro_site_title(update_astro_site_base(config, style), style)
+    if f"\tbase: '/books/{slug}',\n" not in updated:
+        raise ValueError(
+            "Could not update Astro base: put the existing base on its own tab-indented line, "
+            "single-quoted, directly after `defineConfig({` in docs/astro.config.mjs, then rerun"
+        )
+    package_path = repo / "docs/package.json"
+    merged_package = merge_package(json.loads(package_path.read_text(encoding="utf-8")), json.loads((TEMPLATE / "docs/package.json").read_text(encoding="utf-8")))
+    # Change files only after every check above has passed.
     old_base = astro_base(config)
     if old_base and old_base != f"/books/{slug}":
         report["content_files_rebased"] = strip_content_base(repo, old_base)
-    updated = update_astro_site_title(update_astro_site_base(config, style), style)
-    if updated == config and f"base: '/books/{slug}'" not in config:
-        raise ValueError("Could not update Astro base")
-    package_path = repo / "docs/package.json"
-    merged_package = merge_package(json.loads(package_path.read_text(encoding="utf-8")), json.loads((TEMPLATE / "docs/package.json").read_text(encoding="utf-8")))
     (repo / "scripts").mkdir(exist_ok=True)
     for name in ("export_site.py", "site_config.py"):
         shutil.copy2(TEMPLATE / "scripts" / name, repo / "scripts" / name)

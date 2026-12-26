@@ -27,6 +27,32 @@ def test_canonical_term_key_keeps_every_part_of_hyphenated_words(term, expected)
     assert tl.canonical_term_key(term) == expected
 
 
+@pytest.mark.skipif(not tl.SPACY_AVAILABLE, reason="spaCy is not installed")
+@pytest.mark.parametrize("term", ["flesh wound", "crew", "one-shot", "burning", "agenda", "opera", "stamina", "brass"])
+def test_canonical_term_key_keeps_words_that_are_not_plural(term):
+    assert tl.canonical_term_key(term) == term
+
+
+@pytest.mark.skipif(not (tl.SPACY_AVAILABLE and tl.INFLECT_AVAILABLE), reason="spaCy or inflect is not installed")
+@pytest.mark.parametrize(
+    ("term", "expected"),
+    [("basic moves", "basic move"), ("wolves", "wolf"), ("cities", "city"), ("desperados", "desperado"), ("children", "child")],
+)
+def test_canonical_term_key_still_singularizes_plurals(term, expected):
+    assert tl.canonical_term_key(term) == expected
+
+
+@pytest.mark.parametrize(("key", "text"), [("Founder's Key", "The Founder\u2019s Key."), ("Founder\u2019s Key", "The Founder's Key.")])
+def test_term_matching_ignores_the_apostrophe_style(key, text):
+    assert tl.find_term_spans(text, key) == [(4, 17)]
+
+
+def test_glossary_key_reuses_an_entry_with_the_other_apostrophe():
+    glossary = {"_meta": {}, "Founder\u2019s Key": {"zh": "創始者之鑰"}}
+    assert tl.glossary_key(glossary, "Founder's Key") == "Founder\u2019s Key"
+    assert tl.glossary_key({"_meta": {}}, "Founder's Key") == "Founder's Key"
+
+
 def test_canonical_term_key_returns_empty_for_blank():
     assert tl.canonical_term_key("   ") == ""
 
@@ -214,3 +240,46 @@ def test_unexpected_lemma_errors_are_not_hidden(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(tl, "parse_doc", fail)
     with pytest.raises(RuntimeError, match="broken lemmatizer"):
         tl.canonical_term_key("Moves")
+
+
+def test_find_term_spans_matches_cjk_term_inside_cjk_prose():
+    # Chinese prose has no inter-word spaces; token-based matching must not be
+    # used for CJK terms or embedded occurrences are invisible.
+    content = "每位冒險者都會獲得一個屬性值。冒險者可以行動。"
+    spans = tl.find_term_spans(content, "冒險者")
+    assert [content[start:end] for start, end in spans] == ["冒險者", "冒險者"]
+
+
+def test_find_term_spans_cjk_matches_without_spacy(monkeypatch):
+    monkeypatch.setattr(tl, "SPACY_AVAILABLE", False)
+    spans = tl.find_term_spans("這裡出現典獄長一詞。", "典獄長")
+    assert len(spans) == 1
+
+
+def test_count_terms_batch_counts_cjk_terms():
+    corpus = {"docs/a.md": "冒險者前進。冒險者休息。守密人觀察。"}
+    results = tl.count_terms_batch(corpus, ["冒險者", "守密人"])
+    assert results["冒險者"][0] == 2
+    assert results["冒險者"][1] == {"docs/a.md": 2}
+    assert results["守密人"][0] == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "term", "expected"),
+    [
+        ("擲d6骰子。", "骰子", ["骰子"]),
+        ("失去3點生命。", "點", ["點"]),
+        ("扣除HP值。", "hp值", ["HP值"]),
+        ("扣除HP值。", "P值", []),
+        ("使用守密人GMs。", "守密人GM", []),
+    ],
+)
+def test_cjk_terms_match_beside_latin_text_and_keep_latin_boundaries(content, term, expected):
+    assert [content[s:e] for s, e in tl.find_term_spans(content, term)] == expected
+
+
+def test_forbidden_variant_inside_approved_translation_is_not_a_hit():
+    content = "恢復生命值。失去生命。"
+    spans = tl.find_forbidden_spans(content, "生命", ["生命值"])
+    assert spans == [(8, 10)]
+    assert tl.find_forbidden_spans(content, "生命", ["生命"]) == [(2, 4), (8, 10)]

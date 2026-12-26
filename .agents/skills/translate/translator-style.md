@@ -4,7 +4,7 @@ Use the owner's voice for chapter translation, semantic review and the Chinese h
 
 ## Rules
 
-1. **Proper nouns** (place names, character names, faction names): default to literal/direct translation. Exception — when the game's own fictional setting is itself Japanese- or Chinese-flavored, flip to localized/idiomatic translation instead of literal.
+1. **Proper nouns** (place names, character names, faction names): when `style-decisions.json.proper_nouns.mode` is `keep_original`, keep the source form. Otherwise default to literal/direct translation, except when the game's own fictional setting is itself Japanese- or Chinese-flavored: then use localized/idiomatic translation.
 2. **Slang, cultural references, game jargon**: always localize/adapt to natural Traditional Chinese equivalents; never translate literally.
 3. **Register (rule text, procedures, general prose)**: refined colloquial (典雅口語化). Never Mainland Chinese wording (支語). Never sloppy internet-casual phrasing. Never classical/literary Chinese (文言) — this applies to prose AND to proper-noun/terminology translations specifically; an archaic-sounding term name is a defect, not a flourish.
 4. **Register exception — play examples**: dialogue-style "example of play" sections (GM/players talking through a scene) loosen up: casual, relaxed, slang-inheriting, like an actual table conversation. Do not apply rule 3's elegant-colloquial baseline inside these blocks.

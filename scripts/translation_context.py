@@ -29,6 +29,10 @@ BOOK_SUMMARY_FIELDS = (
 )
 
 
+# Entries of chapters.json that only concern the site.
+IGNORED_MAP_KEYS = frozenset({"sidebar_links", "page_offset", "book_name"})
+
+
 class ContextError(RuntimeError):
     """翻譯脈絡無法建立或驗證。"""
 
@@ -40,6 +44,9 @@ def parse_args() -> argparse.Namespace:
     init_parser = subparsers.add_parser("init", help="建立翻譯脈絡骨架。")
     init_parser.add_argument("--force", action="store_true", help="覆寫既有脈絡。")
     _add_project_root(init_parser)
+
+    extend_parser = subparsers.add_parser("extend", help="中途加書：補上新章節並更新指紋，既有摘要不變。")
+    _add_project_root(extend_parser)
 
     status_parser = subparsers.add_parser("status", help="檢查脈絡是否可重用。")
     status_parser.add_argument("--json", action="store_true", help="輸出 JSON。")
@@ -138,11 +145,22 @@ def _ordered_chapters(progress: dict[str, Any]) -> list[dict[str, Any]]:
     return ordered
 
 
+def _without_labels(node: Any) -> Any:
+    """Drop titles, descriptions and what only concerns the site: they do not change what the context describes."""
+    if isinstance(node, dict):
+        return {
+            key: _without_labels(value)
+            for key, value in node.items()
+            if key not in IGNORED_MAP_KEYS and not (key in {"title", "description"} and isinstance(value, str))
+        }
+    return node
+
+
 def _chapter_mapping_payload(
-    chapters_config: dict[str, Any], ordered: list[dict[str, Any]]
+    chapters_config: dict[str, Any], ordered: list[dict[str, Any]], *, legacy: bool = False
 ) -> dict[str, Any]:
     return {
-        "chapters_json": chapters_config,
+        "chapters_json": chapters_config if legacy else _without_labels(chapters_config),
         "progress_order": [
             {
                 "id": chapter.get("id", ""),
@@ -155,8 +173,11 @@ def _chapter_mapping_payload(
     }
 
 
-def _source_fingerprint(root: Path, ordered: list[dict[str, Any]]) -> str:
+def _source_fingerprint(
+    root: Path, ordered: list[dict[str, Any]], *, legacy: bool = False
+) -> str:
     corpus: list[dict[str, str]] = []
+    hashes: dict[Path, str] = {}  # many chapters share one source file
     for chapter in ordered:
         source = chapter.get("source", "")
         if not isinstance(source, str) or not source.strip():
@@ -166,11 +187,17 @@ def _source_fingerprint(root: Path, ordered: list[dict[str, Any]]) -> str:
             source_path = root / source_path
         if not source_path.is_file():
             raise ContextError(f"找不到章節來源：{source_path}")
+        if source_path not in hashes:
+            content = source_path.read_bytes()
+            if not legacy:
+                # Git may check the same source out with CRLF on Windows and LF elsewhere.
+                content = content.replace(b"\r\n", b"\n")
+            hashes[source_path] = _sha256(content)
         corpus.append(
             {
                 "source": source,
                 "source_pages": str(chapter.get("source_pages", "")),
-                "content_fingerprint": _sha256(source_path.read_bytes()),
+                "content_fingerprint": hashes[source_path],
             }
         )
     return _sha256(_canonical_json(corpus))
@@ -188,6 +215,24 @@ def current_fingerprints(root: Path) -> dict[str, str]:
         "glossary_fingerprint": _json_fingerprint(root / GLOSSARY_PATH),
         "style_fingerprint": _json_fingerprint(root / STYLE_PATH),
     }
+
+
+def changed_sources(root: Path, meta: dict[str, Any]) -> list[str]:
+    """Name the recorded source fingerprints that no longer match the project.
+
+    Contexts recorded before labels and line endings were ignored still match their old form,
+    so updating the scripts does not ask for a rebuild that would clear every summary.
+    """
+    ordered = _ordered_chapters(_read_json(root / PROGRESS_PATH))
+    chapters_config = _read_json(root / CHAPTERS_PATH)
+    current = current_fingerprints(root)
+    legacy = {
+        "source_fingerprint": _source_fingerprint(root, ordered, legacy=True),
+        "chapters_fingerprint": _sha256(
+            _canonical_json(_chapter_mapping_payload(chapters_config, ordered, legacy=True))
+        ),
+    }
+    return [name for name in legacy if meta.get(name) not in (current[name], legacy[name])]
 
 
 def _now() -> str:
@@ -252,6 +297,18 @@ def init_context(root: Path, *, force: bool = False) -> Path:
     return output
 
 
+def extend_context(root: Path) -> int:
+    """Add the chapters a new book brought in; everything recorded for the others stays. Returns how many."""
+    path = root / CONTEXT_PATH
+    context = _read_json(path)
+    fresh = build_context(root)
+    recorded = context.get("chapters", {})
+    context["chapters"] = {target: recorded.get(target, entry) for target, entry in fresh["chapters"].items()}
+    context["_meta"] = fresh["_meta"]
+    _write_context(path, context)
+    return len(fresh["chapters"].keys() - recorded.keys())
+
+
 def context_status(root: Path) -> dict[str, Any]:
     context_path = root / CONTEXT_PATH
     if not context_path.is_file():
@@ -263,11 +320,7 @@ def context_status(root: Path) -> dict[str, Any]:
         return {"status": "full_refresh_required", "reasons": ["context_metadata"]}
 
     current = current_fingerprints(root)
-    full_reasons = [
-        name
-        for name in ("source_fingerprint", "chapters_fingerprint")
-        if meta.get(name) != current[name]
-    ]
+    full_reasons = changed_sources(root, meta)
     if full_reasons:
         return {"status": "full_refresh_required", "reasons": full_reasons}
 
@@ -335,11 +388,7 @@ def finalize_context(root: Path) -> Path:
         raise ContextError("translation-context.json 缺少 _meta。")
 
     current = current_fingerprints(root)
-    changed_source_fields = [
-        name
-        for name in ("source_fingerprint", "chapters_fingerprint")
-        if meta.get(name) != current[name]
-    ]
+    changed_source_fields = changed_sources(root, meta)
     if changed_source_fields:
         raise ContextError(
             "來源或章節結構已變更，請先執行 init --force：" + ", ".join(changed_source_fields)
@@ -457,6 +506,8 @@ def main() -> int:
         if args.command == "init":
             path = init_context(root, force=args.force)
             print(f"已建立翻譯脈絡：{path}")
+        elif args.command == "extend":
+            print(f"已補上 {extend_context(root)} 個章節（status=draft，填好摘要後請執行 finalize）")
         elif args.command == "status":
             report = context_status(root)
             if args.json:

@@ -48,7 +48,7 @@ def test_canonical_locations_are_real_and_compat_paths_are_symlinks() -> None:
     }
     for link, target in links.items():
         assert link.is_symlink(), f"{link.relative_to(ROOT)} must be a symlink"
-        assert str(link.readlink()) == target
+        assert link.readlink().as_posix() == target
 
 
 def test_no_per_agent_copies() -> None:

@@ -18,6 +18,7 @@ from markdown_it.token import Token
 import yaml
 
 from _style_decisions_lib import load_style_decisions
+from heading_levels import is_level_gap
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DOCS = Path('docs/src/content/docs')
@@ -190,8 +191,11 @@ def parse_page(path: Path, bilingual: bool) -> Page:
     for error in errors:
         add(1, 'frontmatter', 'FAIL', error)
     seen: set[tuple[int, str]] = set()
-    level, previous, quote_depth = 0, 1, 0
-    for block in MARKDOWN.parse('\n'.join(lines[offset:])):
+    level, quote_depth = 0, 0
+    blocks = MARKDOWN.parse('\n'.join(lines[offset:]))
+    levels = [int(block.tag[1:]) for block in blocks if block.type == 'heading_open']
+    headings = 0
+    for block in blocks:
         if block.tag == 'blockquote':
             quote_depth += block.nesting
         if block.type == 'heading_open':
@@ -205,13 +209,13 @@ def parse_page(path: Path, bilingual: bool) -> Page:
                                for t in block.children or [] if t.type != 'html_inline').strip()
                 if title and text == title:
                     add(first, 'title_heading', 'FAIL', f'內文標題與頁面標題相同：{text}')
-                if level > previous + 1:
-                    add(first, 'heading_skip', 'FAIL', f'標題從 H{previous} 跳到 H{level}')
+                if is_level_gap(levels, headings):
+                    add(first, 'heading_skip', 'FAIL', f'標題從 H{levels[headings - 1] if headings else 1} 跳到 H{level}')
                 if (level, text) in seen:
                     add(first, 'duplicate_heading', 'WARN', f'H{level} 標題重複：{text}')
                 seen.add((level, text))
                 add_anchor(page.anchors, text)
-                previous = level
+                headings += 1
             scan_inline(block, first, path, bilingual and quote_depth > 0, page, add)
     return page
 
@@ -230,6 +234,26 @@ def resolve_route(route: str, docs: Path, base: str) -> Path | None:
     return None
 
 
+def is_astro_page(route: str, docs: Path, base: str) -> bool:
+    """網站程式頁（例如角色卡）放在 docs/src/pages，不在文件目錄裡。"""
+    route = route.strip('/')
+    if base and route.startswith(base + '/'):
+        route = route[len(base):].strip('/')
+    if not route or '\0' in route:
+        return False
+    page = docs.parents[1] / 'pages' / route
+    return page.with_name(f'{page.name}.astro').is_file() or (page / 'index.astro').is_file()
+
+
+def page_anchors(file: Path, docs: Path) -> set[str]:
+    """原書頁碼標記的錨點（#p60），由 docs/build/book-pages.json 在建置時加上。"""
+    record = docs.parents[2] / 'build' / 'book-pages.json'
+    if not record.is_file():
+        return set()
+    marks = json.loads(record.read_text(encoding='utf-8')).get(file.relative_to(docs).with_suffix('').as_posix(), [])
+    return {f'p{mark[0]}' for mark in marks}
+
+
 def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> list[Finding]:
     result = []
     anchors: dict[Path, set[str]] = {}
@@ -244,11 +268,13 @@ def scan_files(files: list[Path], docs: Path, base: str, bilingual: bool) -> lis
         target = resolve_route(unquote(url.path), docs, base)
         filename = file.relative_to(PROJECT_ROOT).as_posix()
         if target is None:
+            if is_astro_page(unquote(url.path), docs, base):
+                continue
             result.append(Finding(filename, n, 'internal_link', 'FAIL', f'找不到站內頁面：{unquote(href)}'))
         elif url.fragment:
             if target not in anchors:
                 anchors[target] = parse_page(target, bilingual).anchors
-            if unquote(url.fragment) not in anchors[target]:
+            if unquote(url.fragment) not in anchors[target] | page_anchors(target, docs):
                 result.append(Finding(filename, n, 'anchor', 'WARN', f'找不到目標標題：{unquote(href)}'))
     return sorted(result, key=lambda f: (f.file, f.line))
 

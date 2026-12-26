@@ -51,7 +51,7 @@ def test_bad_frontmatter(root: Path, capsys: pytest.CaptureFixture[str], header:
 
 
 def test_headings(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    page(root, 'rules.md', '## **規則**\n#### 擲骰\n### 擲骰\n### 擲骰\n')
+    page(root, 'rules.md', '## **規則**\n#### 傷害\n## 擲骰\n## 擲骰\n')
     data = report(capsys, 1)
     assert [(f['line'], f['check'], f['severity']) for f in data['findings']] == [
         (5, 'title_heading', 'FAIL'), (6, 'heading_skip', 'FAIL'), (8, 'duplicate_heading', 'WARN'),
@@ -156,3 +156,12 @@ def test_unreadable_configuration(root: Path, capsys: pytest.CaptureFixture[str]
         config.write_text(bad)
     assert scan.main([]) == 2
     assert 'style-decisions.json' in capsys.readouterr().err
+
+
+def test_printed_page_anchor_is_known(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    page(root, 'a.md', '見[第 60 頁](/b/#p60)與[第 61 頁](/b/#p61)。')
+    page(root, 'b.md', '內文')
+    (root / 'docs/build').mkdir()
+    (root / 'docs/build/book-pages.json').write_text('{"b": [[60]]}', encoding='utf-8')
+    data = report(capsys, 0)
+    assert [f['detail'] for f in data['findings']] == ['找不到目標標題：/b/#p61']

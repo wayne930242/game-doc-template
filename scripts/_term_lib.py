@@ -44,6 +44,11 @@ INDEX_CACHE = CACHE_DIR / "index.json"
 CANDIDATE_CACHE = CACHE_DIR / "candidates.json"
 
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'_-]{2,}")
+# CJK prose has no inter-word spaces, so both the spaCy-English and the
+# word-boundary-regex matching paths see a whole Han run as one token and can
+# never find a term embedded mid-sentence. Terms containing any CJK character
+# must be matched by plain substring search instead.
+CJK_CHAR_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "are", "you", "your",
     "not", "can", "all", "any", "into", "use", "using", "each", "when", "then",
@@ -60,6 +65,10 @@ FUNCTION_POS = {
     "PUNCT",
     "SPACE",
 }
+
+# Singular in English although the lookup table and inflect treat them as Latin plurals.
+SINGULAR_LATIN = {"agenda", "opera", "stamina"}
+APOSTROPHES = str.maketrans("\u2018\u2019", "''")
 
 _NLP: English | None = None
 _DOC_CACHE: dict[str, Doc] = {}
@@ -170,6 +179,16 @@ def _match_case(source: str, target: str) -> str:
     return target
 
 
+def _is_plural_of(word: str, singular: str) -> bool:
+    """Tell a plural from an unrelated lemma: the lookup table maps crew to crow and shot to shoot."""
+    word, singular = word.lower(), singular.lower()
+    if word in SINGULAR_LATIN:
+        return False
+    if word.endswith("s") and word.startswith(singular):
+        return True
+    return bool(INFLECT_AVAILABLE and INFLECT is not None and INFLECT.plural_noun(singular) == word)
+
+
 def _singularize_token(token: str) -> str:
     if SPACY_AVAILABLE:
         doc = parse_doc(token)
@@ -179,9 +198,10 @@ def _singularize_token(token: str) -> str:
         if words:
             last = words[-1]
             lemma = (last.lemma_ or last.text).strip()
-            if lemma:
-                end = last.idx + len(last.text)
-                return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
+            if not lemma or not _is_plural_of(last.text, lemma):
+                return token
+            end = last.idx + len(last.text)
+            return token[: last.idx] + _match_case(last.text, lemma) + token[end:]
 
     if INFLECT_AVAILABLE and INFLECT is not None:
         singular = INFLECT.singular_noun(token)
@@ -200,6 +220,20 @@ def canonical_term_key(term: str) -> str:
     parts = cleaned.split(" ")
     parts[-1] = _singularize_token(parts[-1])
     return " ".join(parts)
+
+
+def fold_apostrophes(text: str) -> str:
+    """Spell curly apostrophes straight; the length stays the same, so spans still fit the text."""
+    return text.translate(APOSTROPHES)
+
+
+def glossary_key(glossary: dict[str, Any], term: str) -> str:
+    """Return the key for a term, reusing an entry that differs only in its apostrophes."""
+    key = canonical_term_key(term)
+    if key in glossary:
+        return key
+    folded = fold_apostrophes(key)
+    return next((name for name in glossary if fold_apostrophes(name) == folded), key)
 
 
 def _doc_key(text: str) -> str:
@@ -300,20 +334,39 @@ def _surface_forms(term: str) -> set[str]:
 _SURFACE_START = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_]+|\S)", re.IGNORECASE)
 
 
+def _contains_cjk(text: str) -> bool:
+    return bool(CJK_CHAR_RE.search(text))
+
+
+def _cjk_pattern(term: str) -> re.Pattern[str]:
+    """Match a CJK term anywhere in a Han run, but keep word boundaries on its Latin edges."""
+    tail = term.split()[-1]
+    forms = {term} if _contains_cjk(tail) else _surface_forms(term)
+    union = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+    start = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", term) else ""
+    end = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
+    return re.compile(rf"{start}(?:{union}){end}", re.IGNORECASE)
+
+
 class _TermMatcher:
     """Index both kinds of matches once, then merge by source span per file."""
 
     def __init__(self, terms: Iterable[str]) -> None:
         self.lemmas: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
         self.surfaces: dict[str, dict[str, re.Pattern[str]]] = defaultdict(dict)
+        self.cjk: dict[str, re.Pattern[str]] = {}
         for term in terms:
+            spelling = fold_apostrophes(term)
+            if _contains_cjk(term):
+                self.cjk[term] = _cjk_pattern(spelling)
+                continue
             if SPACY_AVAILABLE:
-                norms = _term_norms(term)
+                norms = _term_norms(spelling)
                 if not norms:
                     continue
                 self.lemmas[norms[0]].append((term, norms))
 
-            forms = _surface_forms(term)
+            forms = _surface_forms(spelling)
             union = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
             pattern = re.compile(rf"(?:{union})(?![A-Za-z0-9_])", re.IGNORECASE)
             for form in forms:
@@ -321,7 +374,12 @@ class _TermMatcher:
                     self.surfaces[first.group().lower()][term] = pattern
 
     def find(self, content: str) -> dict[str, set[tuple[int, int]]]:
+        content = fold_apostrophes(content)
         hits: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        for term, pattern in self.cjk.items():
+            spans = {match.span() for match in pattern.finditer(content)}
+            if spans:
+                hits[term] = spans
         if self.lemmas:
             tokens = _normalized_tokens(parse_doc(content))
             norms = [token["norm"] for token in tokens]
@@ -355,6 +413,28 @@ class _TermMatcher:
 
 def find_term_spans(content: str, term: str) -> list[tuple[int, int]]:
     return sorted(_TermMatcher([term]).find(content).get(term, ()))
+
+
+def approved_translations(glossary: dict[str, Any]) -> list[str]:
+    """Return the zh translations of all managed glossary entries."""
+    return [
+        entry["zh"] for term, entry in glossary.items()
+        if term != "_meta" and is_managed_term(term, entry) and entry.get("zh")
+    ]
+
+
+def find_forbidden_spans(content: str, forbidden: str, approved: Iterable[str]) -> list[tuple[int, int]]:
+    """Find a forbidden variant, ignoring hits inside a longer approved translation.
+
+    Forbidding 生命 must not flag the approved 生命值.
+    """
+    spans = find_term_spans(content, forbidden)
+    needle = forbidden.casefold()
+    longer = {zh for zh in approved if needle in zh.casefold() and needle != zh.casefold()}
+    if not spans or not longer:
+        return spans
+    covers = [span for zh in longer for span in find_term_spans(content, zh)]
+    return [(s, e) for s, e in spans if not any(cs <= s and e <= ce for cs, ce in covers)]
 
 
 def count_term(corpus: dict[str, str], term: str) -> tuple[int, dict[str, int]]:

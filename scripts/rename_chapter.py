@@ -9,6 +9,7 @@
 - `data/translation-progress.json` 的 `file` 與 `id`
 - `.state/*/draft-manifest.json` 與對應草稿檔
 - `data/translation-context.json` 的章節鍵與 `id`（原本指紋一致時同步更新章節指紋）
+- `data/source/` 的原文、`data/page-turns.json` 與 `docs/build/book-pages.json` 的頁碼紀錄
 - 內容中指向該章節的絕對路由連結（含或不含 deployment base path）
 
 完成後請執行 `uv run python scripts/generate_nav.py` 重建首頁與側邊欄。
@@ -27,10 +28,11 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from generate_nav import deployment_base_path
+import page_marks
+from generate_nav import deployment_base_path, is_generated_home, stamp_home
 from init_create_progress import chapter_id_from_path
-from split_chapters import RESERVED_SECTION_SLUGS
-from translation_context import ContextError, current_fingerprints
+from split_chapters import RESERVED_SECTION_SLUGS, dump_turns
+from translation_context import ContextError, changed_sources, current_fingerprints
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS_FILE = Path("chapters.json")
@@ -115,6 +117,26 @@ def rename_context(context: dict[str, Any], old_prefix: str, new_prefix: str) ->
     return count
 
 
+def rename_page_records(root: Path, prefix: str, old: str, new: str) -> int:
+    """Rename the kept source pages and the printed page records, which are keyed below the docs root."""
+    lead = "bilingual/" if prefix.endswith("/bilingual") else ""
+    kept = root / "data/source" / lead
+    if (kept / old).is_dir():
+        (kept / old).rename(kept / new)
+    count = 0
+    for path, dump in ((root / page_marks.TURNS, dump_turns), (root / page_marks.MARKS, page_marks.dump)):
+        if not path.is_file():
+            continue
+        records = read_json(path)
+        renamed = {replace_path_prefix(key, f"{lead}{old}", f"{lead}{new}"): value for key, value in records.items()}
+        if names := renamed.get("_books"):
+            renamed["_books"] = {replace_path_prefix(folder, old, new): name for folder, name in names.items()}
+        if renamed != records:
+            path.write_text(dump(renamed), encoding="utf-8")
+            count += sum(key not in records for key in renamed)
+    return count
+
+
 def route_pattern(old: str, base_path: str) -> re.Pattern[str]:
     base = f"(?:{re.escape(base_path)})?" if base_path else ""
     return re.compile(rf"""(?P<lead>\]\(|href=["'])(?P<base>{base})/{re.escape(old)}(?=[/#?)"'])""")
@@ -130,10 +152,29 @@ def rewrite_links(docs_dir: Path, old: str, new: str, base_path: str) -> tuple[i
         text = path.read_text(encoding="utf-8")
         new_text, count = pattern.subn(lambda match: f"{match['lead']}{match['base']}/{new}", text)
         if count:
+            if path.name == "index.mdx" and is_generated_home(text):
+                new_text = stamp_home(new_text)
             path.write_text(new_text, encoding="utf-8")
             files_changed += 1
             links += count
     return files_changed, links
+
+
+def rename_home_links(root: Path, old: str, new: str) -> int:
+    """Rename the slug in the home page settings, which generate_nav.py reads."""
+    path = root / STYLE_FILE
+    style = read_json(path) if path.is_file() else {}
+    home = style.get("home", {})
+    pattern = re.compile(rf"^/((?:bilingual/)?){re.escape(old)}(?=[/#]|$)")
+    pages = [page for page in [home.get("start"), *home.get("common", [])] if page and pattern.match(page["link"])]
+    for page in pages:
+        page["link"] = pattern.sub(rf"/\g<1>{new}", page["link"])
+    blurbs = home.get("sections", {})
+    if old in blurbs:
+        home["sections"] = {(new if slug == old else slug): text for slug, text in blurbs.items()}
+    if pages or old in blurbs:
+        write_json(path, style)
+    return len(pages) + (old in blurbs)
 
 
 def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
@@ -154,9 +195,7 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
     context_was_current = False
     if context is not None:
         try:
-            context_was_current = (
-                context.get("_meta", {}).get("chapters_fingerprint") == current_fingerprints(root)["chapters_fingerprint"]
-            )
+            context_was_current = "chapters_fingerprint" not in changed_sources(root, context.get("_meta", {}))
         except ContextError:
             context_was_current = False
 
@@ -183,6 +222,10 @@ def rename_chapter(root: Path, old: str, new: str) -> dict[str, int]:
         if context_was_current:
             context["_meta"]["chapters_fingerprint"] = current_fingerprints(root)["chapters_fingerprint"]
         write_json(context_path, context)
+
+    counts["page_records"] = rename_page_records(root, prefix, old, new)
+
+    counts["home_links"] = rename_home_links(root, old, new)
 
     style_path = root / STYLE_FILE
     base_path = deployment_base_path(read_json(style_path)) if style_path.is_file() else ""

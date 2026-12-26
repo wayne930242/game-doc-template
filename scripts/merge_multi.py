@@ -48,6 +48,8 @@ def merge_configs(
     }
     if "images" in first:
         result["images"] = first["images"]
+    if links := [link for cfg in configs for link in cfg.get("sidebar_links", [])]:
+        result["sidebar_links"] = links
     for cfg in configs:
         slug = cfg["slug"]
         try:
@@ -65,7 +67,20 @@ def merge_configs(
             chapter["clean_patterns"] = cfg["clean_patterns"]
         if "images" in cfg:
             chapter["images"] = cfg["images"]
+        for key in ("page_offset", "book_name"):  # printed page numbers, see page_marks.py
+            if key in cfg:
+                chapter[key] = cfg[key]
         result["chapters"][slug] = chapter
+    return result
+
+
+def add_books(existing: dict, addition: dict) -> dict:
+    """Add the chapters of new books to a map that is already in use. Existing entries stay as they are."""
+    if taken := sorted(existing["chapters"].keys() & addition["chapters"].keys()):
+        raise ValueError(f"chapters already exist: {', '.join(taken)}")
+    result = existing | {"chapters": existing["chapters"] | addition["chapters"]}
+    if links := addition.get("sidebar_links"):
+        result["sidebar_links"] = existing.get("sidebar_links", []) + links
     return result
 
 
@@ -89,6 +104,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Merge multiple chapters_<name>.json into chapters.json")
     parser.add_argument("inputs", nargs="+", help="Input JSON files or glob patterns")
     parser.add_argument("-o", "--output", default="chapters.json", help="Output path")
+    parser.add_argument(
+        "--add-to", type=Path, metavar="CHAPTERS",
+        help="Add the inputs to this chapter map and keep everything it already holds (a new book midway)",
+    )
     parser.add_argument("--mode", help="Override mode")
     parser.add_argument("--output-dir", help="Override output_dir")
     args = parser.parse_args()
@@ -104,16 +123,22 @@ def main() -> None:
         configs.append(load_json(path))
     validate_merge(configs)
     result = merge_configs(configs, mode_override=args.mode, output_dir_override=args.output_dir)
+    if args.add_to:
+        try:
+            result = add_books(load_json(args.add_to), result)
+        except ValueError as exc:
+            print(f"❌ {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
     for slug, chapter in result["chapters"].items():
         files = chapter.get("files", {})
         has_index = any(k == "index" and "pages" in v for k, v in files.items())
         if not has_index:
             print(f"⚠ Warning: chapter '{slug}' has no 'index' leaf node (homepage link may 404)", file=sys.stderr)
-    output_path = Path(args.output)
+    output_path = args.add_to or Path(args.output)
     output_path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"✓ Merged {len(configs)} configs → {output_path}")
     for slug, chapter in result["chapters"].items():
-        print(f"  /{slug}/ → {chapter['title']} (source: {chapter['source']})")
+        print(f"  /{slug}/ → {chapter['title']} (source: {chapter.get('source', result.get('source', ''))})")
 
 
 if __name__ == "__main__":

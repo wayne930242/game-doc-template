@@ -51,16 +51,21 @@ tesseract --list-langs
 
 ## 腳本清單
 
-以下依用途分類列出 `scripts/` 下全部 31 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
+以下依用途分類列出 `scripts/` 下全部 55 支 `.py` 檔案；檔名以 `_` 開頭者為內部共用庫，不直接執行。
 
 ### 提取與章節
 
 | 腳本 | 用途 |
 | --- | --- |
 | `extract_pdf.py` | PDF／EPUB／圖片來源轉 Markdown，支援文字提取、OCR、opendataloader、圖片提取 |
-| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案 |
-| `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json` |
-| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx` 並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題 |
+| `split_chapters.py` | 依 `chapters.json` 設定將 Markdown 拆分為多個章節檔案，並在 `data/page-turns.json` 記下每頁原書的開頭；已翻譯的頁面預設保留（`--overwrite-translated` 才覆寫），一頁裡有幾個單元開始時用 `starts_at` 指定從哪個標題切開；`--only <slug>` 只拆指定章節，`--turns-only` 只更新頁碼紀錄 |
+| `merge_multi.py` | 合併多份 `chapters_<name>.json` 為單一 `chapters.json`；`--add-to chapters.json` 把新書加進使用中的設定，既有內容不變 |
+| `pdf_contents.py` | 列出 PDF 書籤裡的目錄（層級、標題、PDF 頁碼），供切章時照原書目錄分頁 |
+| `generate_nav.py` | 依 `chapters.json` 產生首頁 `index.mdx`（封面架、遊戲時常查、工具）並更新 `astro.config.mjs` 側邊欄、`base` 與網站標題；手動改過的首頁會保留不動，`--home` 才重新產生。`chapters.json` 最上層的 `sidebar_links`（`label`、`link`、`description`）供角色卡等工具頁使用，排在側邊欄最後與首頁的「工具」 |
+| `make_cover.py` | 把 PDF 封面存成首頁書架的圖 `docs/src/assets/covers/<slug>.webp`，並移除頁緣的購買者資訊 |
+| `page_marks.py` | 依 `chapters.json` 的 `page_offset` 標出原書每頁從哪裡開始與所屬書名（多本書時），寫入 `docs/build/book-pages.json`；`offset <pdf>` 從頁緣數字推算 `page_offset`。沒有 `page_offset` 時網站不顯示頁碼 |
+| `link_page_refs.py` | 把「第 60 頁」「第 207 頁的「隱形」」變成站內連結（需要頁碼標記與最新的建置結果） |
+| `check_site_links.py` | 檢查 `docs/dist` 整站的站內連結與錨點，有壞連結時 exit 1 |
 | `export_site.py` | 以 `deployment.base_path` 建置網站，匯出靜態輸出與 `book.json` 供 blog 併入 `/books/<slug>/`；`--archive` 另產生 release 封存檔 |
 | `clean_sample_data.py` | 清除範本／範例資料，供 `new-project` 自動執行或既有專案手動重置 |
 
@@ -70,7 +75,7 @@ tesseract --list-langs
 | --- | --- |
 | `term_generate.py` | 掃描 Markdown 內容，產生高頻候選術語 |
 | `term_edit.py` | 互動式術語編輯（未管理詞彙會自動先執行 `--cal`；`--batch <json/tsv>` 一次套用多筆；`--no-cal` 略過語料掃描） |
-| `term_read.py` | 讀取 `glossary.json`，比對文件內容做一致性檢查 |
+| `term_read.py` | 讀取 `glossary.json`，比對文件內容做一致性檢查；已翻譯的頁面改用 `data/source/` 的原文找術語 |
 | `term_cal_batch.py` | 批次計算所有候選／已管理術語在語料庫中的出現次數 |
 | `validate_glossary.py` | 依 `glossary.schema.json` 驗證 `glossary.json` 格式 |
 
@@ -85,23 +90,27 @@ tesseract --list-langs
 
 | 腳本 | 用途 |
 | --- | --- |
-| `init_create_progress.py` | 依 `chapters.json` 建立 `data/translation-progress.json` |
+| `init_create_progress.py` | 依 `chapters.json` 建立 `data/translation-progress.json`；`--add-missing` 只補上新增的章節 |
 | `init_handoff_gate.py` | 一次執行 init-doc 交接前的所有守門檢查（含 `bun run build`） |
 | `progress_edit.py` | 更新翻譯進度項目；標為 `completed` 時，若 docs 未 commit 的頁面超過 10 個會提醒建立 checkpoint |
 | `project_status.py` | 印出術語、風格決策與進度摘要，供 pi extension 與 Claude SessionStart hook 注入 session |
 | `proofread_scan.py` | 出版前掃描 frontmatter、標題、站內連結與錨點、圖片、頁碼字樣、疑似未翻譯英文與刪節號；有 FAIL 時 exit 1 |
 | `progress_read.py` | 讀取並顯示翻譯進度 |
-| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容） |
-| `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡） |
+| `translation_context.py` | 建立、驗證並判斷全文翻譯脈絡是否需要更新（`set-book`／`set-chapter`／`set-chapters` 寫入內容，`extend` 補上中途加入的章節） |
+| `translate_brief.py` | 為單一章節組出自足的譯者 brief（原文、術語子集、風格、章節脈絡、已有譯法的重複句）；`--review` 產生審校 brief |
+| `wave.py` | 分批翻譯：`start` 登記草稿並產生 brief、`terms` 收集至少在兩頁出現的新詞、`review` 檢查結構並產生審校 brief、`finish` 套用審校修正、統一重複句、寫回並整理 `data/notes/` 的兩份清單（`--settled <頁面>` 表示套用不了的意見已處理好） |
+| `recurring_lines.py` | 找出原文相同、譯法不同的句子與標題，`--write` 把句子統一成最常用的譯法（標題只列出） |
+| `compare_pages.py` | 譯完後逐頁比對譯文與 `data/source/` 的標題、表格、清單與數字，並列出原文表格的空白儲存格（可能漏掉圖示）；有項目時 exit 1 |
 | `translation_completion.py` | 全書完成後重建導覽、執行 deterministic 守門檢查、建置網站並驗證搜尋索引；可用 `--progress-file` 指定純中文或雙語進度檔 |
-| `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構 |
+| `validate_translation_structure.py` | 比對來源與譯稿的 Markdown／MDX 區塊結構；結構相同時再比對各區塊之間的段落數，找出漏譯或合併的段落 |
+| `heading_levels.py` | 全書譯完後整理標題層級（`normalize`），以隱藏註解保留原書標題；`restore --out <dir>` 輸出還原後的副本供逐行比對，`check` 列出尚未整理的頁面 |
 | `merge_translated_list_continuations.py` | 依英文原文位置比對，合併已翻譯 Markdown 中被誤判為清單項目的斷行續句 |
 | `merge_translated_paragraph_continuations.py` | 依英文原文位置與結構錨點比對，合併已翻譯 Markdown 中被誤斷為兩個段落的斷行續句 |
 | `convert_translated_symbol_glyphs.py` | 依英文原文分類決策與結構錨點比對，轉換已翻譯 Markdown 中殘留的裝飾符號字型字元 |
 | `strip_artifact_headings.py` | 修復既有專案：移除提取結果、章節、譯稿與草稿中的版面裝飾標題（如 `###### iz`） |
 | `convert_web_images.py` | 修復既有專案：把瀏覽器無法顯示的提取圖片（如 `.jpx`）轉成 PNG，並更新 manifest 與 Markdown 引用 |
 | `rename_chapter.py` | 重新命名頂層章節 slug（如保留字 `index` → `book-index`），同步 `chapters.json`、進度、草稿 manifest、翻譯脈絡與內部連結 |
-| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 後印出禁用詞與結構警告 |
+| `draft.py` | 管理翻譯草稿檔（`path`／`chunk-path`／`writeback`／`clean`）；`writeback` 先把原文留在 `data/source/`，寫回後印出禁用詞與結構警告 |
 | `bilingual_prep.py` | 將來源英文 Markdown 轉換為含佔位符的雙語翻譯草稿 |
 
 **同步既有翻譯時的執行順序**：`merge_translated_paragraph_continuations.py` 與
@@ -116,6 +125,7 @@ CLI 分類，會因為裝飾符號已被轉換掉而找不到任何轉換候選�
 
 | 腳本 | 用途 |
 | --- | --- |
+| `_source_pages.py` | 保留與讀取原文頁面、對應原文與譯文的段落（內部共用庫） |
 | `_epub_lib.py` | EPUB 解析與提取工具（內部共用庫） |
 | `_image_analysis.py` | 圖片視覺指紋、背景判定與去重工具（內部共用庫） |
 | `_layout_lib.py` | PDF 版面偵測（單／雙欄）與文字品質探測工具（內部共用庫） |
@@ -140,7 +150,7 @@ uv run python scripts/clean_sample_data.py --yes
 
 - 清空 `data/markdown/*`（保留 `.gitkeep`）
 - 清空 `docs/src/content/docs/**/*.md`、`*.mdx`，並移除清空後留下的空目錄
-- 移除範例圖片：`docs/public/bg.jpg`、`docs/public/og-image.jpg`、`docs/src/assets/hero.jpg`
+- 移除範例圖片：`docs/public/bg.jpg`、`docs/public/og-image.jpg`、`docs/src/assets/hero.jpg`、`docs/src/assets/covers/`
 - 重置 `glossary.json`（僅保留 `_meta.description`，`updated` 清空）
 - 重置 `chapters.json` 為佔位章節設定
 - 重置 `style-decisions.json`（僅保留 `_meta.description`，`updated` 清空）

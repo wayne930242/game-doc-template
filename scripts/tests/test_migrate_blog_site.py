@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools/migrate_blog_site.py"
 spec = importlib.util.spec_from_file_location("migrate_blog_site", SCRIPT)
@@ -119,3 +120,17 @@ def test_records_the_served_hero_and_og_images_over_stale_filenames(tmp_path):
     style, _, _ = migrate_blog_site.derive_metadata(repo, "洪偉")
     assert style["images"]["hero"] == "docs/src/assets/hero.jpg"
     assert style["images"]["og"] == "docs/public/og-image.jpg"
+
+
+@pytest.mark.parametrize("title", [None, "新書名"])
+def test_hand_written_base_stops_migration_before_any_file_changes(tmp_path, title):
+    repo = fixture_site(tmp_path, title="Vaesen 北歐恐怖角色扮演", home="---\ntitle: Vaesen 北歐恐怖角色扮演\n---\n[規則](/old-repo/rules/)\n")
+    (repo / "docs/package.json").write_text('{"name":"docs"}', encoding="utf-8")
+    config = repo / "docs/astro.config.mjs"
+    config.write_text(config.read_text(encoding="utf-8").replace("({\n", "({\n  base: '/old-repo',\n", 1), encoding="utf-8")
+    before = {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()}
+
+    with pytest.raises(ValueError, match="Could not update Astro base"):
+        migrate_blog_site.migrate(repo, "vaesen-rpg", "洪偉", True, title=title)
+
+    assert {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()} == before

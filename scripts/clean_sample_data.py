@@ -20,11 +20,13 @@ SAMPLE_IMAGES = [
     PROJECT_ROOT / "docs" / "public" / "og-image.jpg",
     PROJECT_ROOT / "docs" / "src" / "assets" / "hero.jpg",
 ]
+COVERS_DIR = PROJECT_ROOT / "docs" / "src" / "assets" / "covers"
 CHAPTERS_PATH = PROJECT_ROOT / "chapters.json"
 STYLE_PATH = PROJECT_ROOT / "style-decisions.json"
 PROGRESS_GLOB_DIR = PROJECT_ROOT / "data"
 ASTRO_CONFIG = PROJECT_ROOT / "docs" / "astro.config.mjs"
 INDEX_MDX = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "index.mdx"
+BOOK_PAGES = PROJECT_ROOT / "docs" / "build" / "book-pages.json"
 PLANS_DIR = PROJECT_ROOT / "plans"
 # Generated docs content that a reset must remove. `_meta.yml` is written by
 # split_chapters.write_meta_yml and consumed by starlight-auto-sidebar: leaving
@@ -122,7 +124,7 @@ def clean_docs_content(apply: bool) -> None:
 
 
 def clean_sample_images(apply: bool) -> None:
-    for path in SAMPLE_IMAGES:
+    for path in [*SAMPLE_IMAGES, COVERS_DIR]:
         if path.exists():
             remove_path(path, apply)
 
@@ -169,14 +171,27 @@ def reset_chapters(apply: bool) -> None:
 
 
 def reset_style_decisions(apply: bool) -> None:
+    """Reset style decisions to a blank record.
+
+    `repository` and `deployment` survive the reset: new-project persists them
+    BEFORE init-doc triggers this cleanup, and generate_nav.py / fix-ref read
+    them to emit base-path-aware links — wiping them here silently reverts a
+    GitHub Pages project to root-relative links that 404 on deploy.
+    """
     description = "翻譯與格式風格決策記錄"
+    preserved: dict = {}
     if STYLE_PATH.exists():
         try:
-            meta = json.loads(STYLE_PATH.read_text(encoding="utf-8")).get("_meta", {})
+            current = json.loads(STYLE_PATH.read_text(encoding="utf-8"))
+            meta = current.get("_meta", {})
             description = meta.get("description") or description
+            for key in ("repository", "deployment"):
+                if isinstance(current.get(key), dict):
+                    preserved[key] = current[key]
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             pass
-    _write_json(STYLE_PATH, {"_meta": {"description": description, "updated": ""}}, apply, "style-decisions")
+    payload = {"_meta": {"description": description, "updated": ""}, **preserved}
+    _write_json(STYLE_PATH, payload, apply, "style-decisions")
 
 
 def remove_progress_files(apply: bool) -> None:
@@ -187,6 +202,17 @@ def remove_progress_files(apply: bool) -> None:
     context_path = PROGRESS_GLOB_DIR / "translation-context.json"
     if context_path.exists():
         remove_path(context_path, apply)
+
+
+def clean_page_records(apply: bool) -> None:
+    """Remove the kept source text, the notes for the user and the printed page numbers."""
+    for path in (PROGRESS_GLOB_DIR / "source", PROGRESS_GLOB_DIR / "notes", PROGRESS_GLOB_DIR / "page-turns.json"):
+        if path.exists():
+            remove_path(path, apply)
+    if BOOK_PAGES.exists():
+        print(f"reset book pages: {BOOK_PAGES.relative_to(PROJECT_ROOT)}")
+        if apply:
+            BOOK_PAGES.write_text("{}\n", encoding="utf-8")
 
 
 def reset_astro_config(apply: bool) -> None:
@@ -239,6 +265,7 @@ def main() -> None:
     reset_chapters(apply)
     reset_style_decisions(apply)
     remove_progress_files(apply)
+    clean_page_records(apply)
     reset_astro_config(apply)
     write_placeholder_index(apply)
     remove_plans_dir(apply)

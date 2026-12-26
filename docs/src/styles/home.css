@@ -1,0 +1,67 @@
+/* 首頁：書籍封面架。每本書一張封面、書名與一句定位，整格都是連結。
+   封面放在 src/assets/covers/<頂層 slug>.webp，由 scripts/generate_nav.py 排進首頁。 */
+
+/* 內容欄窄一點，一排四本 */
+html[data-has-hero]:not([data-has-toc]) {
+	--sl-content-width: 54rem;
+}
+
+.book-shelf {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 1.75rem 1.25rem;
+}
+
+.book-shelf:is([data-books='1'], [data-books='2'], [data-books='3']) {
+	grid-template-columns: repeat(auto-fit, minmax(0, 15rem));
+	justify-content: center;
+}
+
+.sl-markdown-content .book-shelf > * {
+	margin: 0;
+}
+
+.sl-markdown-content .book-shelf a {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	color: var(--sl-color-white);
+	text-align: center;
+	text-decoration: none;
+}
+
+.sl-markdown-content .book-shelf a img {
+	display: block;
+	width: 100%;
+	max-width: none;
+	height: auto;
+	max-height: none;
+	margin: 0 0 0.25rem;
+	border-radius: 0;
+	object-fit: cover;
+	box-shadow: 0 3px 10px rgb(0 0 0 / 0.4);
+}
+
+.sl-markdown-content .book-shelf a:is(:hover, :focus-visible) img {
+	outline: 3px solid var(--sl-color-accent);
+	outline-offset: 2px;
+}
+
+.book-shelf strong {
+	font-size: 1.1rem;
+	line-height: 1.4;
+}
+
+.book-shelf small {
+	color: var(--sl-color-gray-2);
+	font-size: 0.85rem;
+	line-height: 1.5;
+	text-wrap: balance;
+}
+
+@media (max-width: 40rem) {
+	.book-shelf:not([data-books='1']) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 1.5rem 1rem;
+	}
+}

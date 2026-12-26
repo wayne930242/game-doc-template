@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Generate homepage index.mdx and update astro.config.mjs sidebar from chapters.json."""
+"""Generate homepage index.mdx and update astro.config.mjs sidebar from chapters.json.
+
+The home page ends with a checksum of its own text. Once somebody edits the page the checksum no longer
+fits, and the page is theirs: later runs leave it alone unless `--home` asks for a new one.
+"""
 
 from __future__ import annotations
 
 import _console  # noqa: F401  (UTF-8 stdout on Windows)
+import argparse
+import hashlib
 import json
 import re
 import sys
@@ -22,6 +28,13 @@ ASTRO_CONFIG = PROJECT_ROOT / "docs" / "astro.config.mjs"
 # when the asset is missing breaks `bun run build` with [ImageNotFound].
 HERO_IMAGE = PROJECT_ROOT / "docs" / "src" / "assets" / "hero.jpg"
 HERO_IMAGE_REF = "../../assets/hero.jpg"
+# Book covers for the home page, named after the top-level slug: covers/core-rules.webp
+COVERS_REF = "../../assets/covers"
+COVER_SUFFIXES = (".webp", ".jpg", ".jpeg", ".png", ".avif")
+CHECKSUM = re.compile(r"\{/\* 本頁由 generate_nav\.py 產生.*?checksum: ([0-9a-f]{12}) \*/\}\n?\Z")
+PLACEHOLDER = "尚未初始化"  # the home page of a project that has not run init-doc yet
+# A config that imports its menu from this file arranges the sidebar itself.
+HAND_BUILT_MENU = "from './build/sidebar.mjs'"
 
 
 class SidebarPatchError(RuntimeError):
@@ -99,8 +112,65 @@ def first_file_description(section: dict) -> str:
 
 # --- Index page generation ---
 
-def generate_index(chapters: dict, style: dict, mode: str = "zh_only", hero_image: Path | None = None) -> str:
+def _checksum(text: str) -> str:
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:12]
+
+
+def stamp_home(text: str) -> str:
+    """Add the checksum that marks a home page as untouched."""
+    text = CHECKSUM.sub("", text).rstrip() + "\n"
+    return f"{text}\n{{/* 本頁由 generate_nav.py 產生；手動改過以後就不再重寫。checksum: {_checksum(text)} */}}\n"
+
+
+def is_generated_home(text: str) -> bool:
+    """Whether the page is still as this script (or the template) wrote it."""
+    if match := CHECKSUM.search(text):
+        return match[1] == _checksum(text[: match.start()])
+    return PLACEHOLDER in text
+
+
+def find_covers(root: Path, chapters: dict) -> dict[str, str]:
+    """Cover file of each top-level section that has one, in docs/src/assets/covers/."""
+    folder = root / "docs" / "src" / "assets" / "covers"
+    found = {}
+    for slug in chapters:
+        if name := next((f"{slug}{suffix}" for suffix in COVER_SUFFIXES if (folder / f"{slug}{suffix}").is_file()), None):
+            found[slug] = name
+    return found
+
+
+def _attr(value: str) -> str:
+    return value.replace("&", "&amp;").replace('"', "&quot;")
+
+
+def _text(value: str) -> str:
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace("{", "&#123;")
+
+
+def _card(title: str, href: str, description: str) -> str:
+    return f'  <LinkCard title="{_attr(title)}" href="{_attr(href)}" description="{_attr(description)}" />'
+
+
+def _cards(heading: str, cards: list[str]) -> list[str]:
+    return [f"## {heading}", "", "<CardGrid>", *cards, "</CardGrid>", ""] if cards else []
+
+
+def generate_index(
+    chapters: dict,
+    style: dict,
+    mode: str = "zh_only",
+    hero_image: Path | None = None,
+    covers: dict[str, str] | None = None,
+    links: list[dict[str, str]] | None = None,
+) -> str:
+    """The home page: books (or chapters), the pages players look up most, the tools, then the credits.
+
+    ``covers`` maps a section slug to its file in docs/src/assets/covers/, ``links`` is ``sidebar_links``.
+    """
     base_path = deployment_base_path(style)
+    home = style.get("home", {})
+    covers = covers or {}
+    links = links or []
     sections = sorted_sections(chapters)
     first_slug = sections[0][0] if sections else "reference"
     second_slug = sections[1][0] if len(sections) > 1 else first_slug
@@ -114,6 +184,12 @@ def generate_index(chapters: dict, style: dict, mode: str = "zh_only", hero_imag
         if len(sections) > 1
         else first_href
     )
+
+    if start := home.get("start"):
+        first_title, first_href = start["title"], f"{base_path}{start['link']}"
+    second_icon = "document"
+    if links:
+        second_title, second_href, second_icon = links[0]["label"], f"{base_path}{links[0]['link']}", "pencil"
 
     site = style.get("site", {})
     title = site.get("title", "遊戲規則文件")
@@ -149,7 +225,7 @@ def generate_index(chapters: dict, style: dict, mode: str = "zh_only", hero_imag
         lines += [
             f"    - text: {yaml_safe(second_title)}",
             f"      link: {second_href}",
-            "      icon: document",
+            f"      icon: {second_icon}",
             "      variant: minimal",
         ]
     lines += [
@@ -157,26 +233,43 @@ def generate_index(chapters: dict, style: dict, mode: str = "zh_only", hero_imag
         "  order: 0",
         "---",
         "",
+        *(["import { Image } from 'astro:assets';"] if covers else []),
         "import { CardGrid, LinkCard } from '@astrojs/starlight/components';",
-        "",
-        "## 內容簡介",
-        "",
-        intro,
-        "",
-        "## 快速導航",
-        "",
-        "<CardGrid>",
     ]
+    shelf = [(slug, section) for slug, section in sections if slug in covers]
+    lines += [f"import cover{number} from '{COVERS_REF}/{covers[slug]}';" for number, (slug, _) in enumerate(shelf, 1)]
+    lines += ["", "## 內容簡介", "", intro, ""]
 
-    for slug, section in sections:
-        title = section["title"]
-        desc = first_file_description(section)
-        href = section_primary_href(slug, section, mode, base_path)
-        lines.append(f'  <LinkCard title="{title}" href="{href}" description="{desc}" />')
+    blurbs = home.get("sections", {})
+    if shelf:
+        lines += ["## 書籍", "", f'<div class="book-shelf not-content" data-books="{len(shelf)}">']
+        for number, (slug, section) in enumerate(shelf, 1):
+            href = section_primary_href(slug, section, mode, base_path)
+            blurb = blurbs.get(slug) or first_file_description(section)
+            small = f"<small>{_text(blurb)}</small>" if blurb else ""
+            lines.append(
+                f'  <a href="{_attr(href)}"><Image src={{cover{number}}} alt="" />'
+                f"<strong>{_text(section['title'])}</strong>{small}</a>"
+            )
+        lines += ["</div>", ""]
+    lines += _cards(
+        "其他內容" if shelf else "快速導航",
+        [
+            _card(section["title"], section_primary_href(slug, section, mode, base_path), blurbs.get(slug) or first_file_description(section))
+            for slug, section in sections
+            if slug not in covers
+        ],
+    )
+    lines += _cards(
+        "遊戲時常查",
+        [_card(page["title"], f"{base_path}{page['link']}", page.get("description", "")) for page in home.get("common", [])],
+    )
+    lines += _cards(
+        "工具",
+        [_card(link["label"], f"{base_path}{link['link']}", link.get("description", "")) for link in links],
+    )
 
     lines += [
-        "</CardGrid>",
-        "",
         "---",
         "",
     ]
@@ -258,22 +351,38 @@ def generate_sidebar_entries(chapters: dict, mode: str = "zh_only") -> str:
 
 # Matches both the collapsed blank-template form (`sidebar: [],`) and the
 # populated multi-line form. The optional block is non-greedy and requires the
-# closing bracket to sit on its own line, so the match stops at the sidebar
-# array's own `],` instead of over-consuming `plugins` / `customCss` / the
-# enclosing `starlight({...})` brackets.
+# closing bracket to sit on its own line with the indent of `sidebar:`, so the
+# match runs past the `],` of nested groups and stops at the sidebar array's own
+# one instead of over-consuming `plugins` / `customCss` / the enclosing
+# `starlight({...})` brackets.
 SIDEBAR_PATTERN = re.compile(
-    r"^(?P<indent>[ \t]*)sidebar:[ \t]*\[\s*(?:\n.*?\n[ \t]*)?\],",
+    r"^(?P<indent>[ \t]*)sidebar:[ \t]*\[\s*(?:\n.*?\n(?P=indent))?\],",
     re.MULTILINE | re.DOTALL,
 )
 
 
-def update_astro_sidebar(config_text: str, chapters: dict, mode: str = "zh_only") -> str:
+def generate_link_entries(links: list[dict[str, str]]) -> str:
+    """Entries for pages outside the content collection, such as a character sheet in docs/src/pages/."""
+    return "".join(
+        f",\n\t\t\t\t{{\n"
+        f"\t\t\t\t\tlabel: {json.dumps(link['label'], ensure_ascii=False)},\n"
+        f"\t\t\t\t\tlink: {json.dumps(link['link'], ensure_ascii=False)},\n"
+        f"\t\t\t\t}}"
+        for link in links
+    )
+
+
+def update_astro_sidebar(
+    config_text: str, chapters: dict, mode: str = "zh_only", links: list[dict[str, str]] | None = None
+) -> str:
     """Replace sidebar array content in astro.config.mjs.
+
+    ``links`` is the optional top-level ``sidebar_links`` list of chapters.json.
 
     Raises:
         SidebarPatchError: when the sidebar array cannot be located.
     """
-    entries = generate_sidebar_entries(chapters, mode=mode)
+    entries = generate_sidebar_entries(chapters, mode=mode) + generate_link_entries(links or [])
 
     def _replace(match: re.Match[str]) -> str:
         indent = match.group("indent")
@@ -285,8 +394,12 @@ def update_astro_sidebar(config_text: str, chapters: dict, mode: str = "zh_only"
     return result
 
 
-def regenerate(project_root: Path) -> None:
-    """Regenerate navigation for a selected book checkout."""
+def regenerate(project_root: Path, *, rewrite_home: bool = False) -> None:
+    """Regenerate navigation for a selected book checkout.
+
+    A home page that was edited by hand stays as it is unless ``rewrite_home`` is set, and so does a sidebar
+    that the config builds itself.
+    """
     chapters_file = project_root / "chapters.json"
     style_file = project_root / "style-decisions.json"
     index_file = project_root / "docs/src/content/docs/index.mdx"
@@ -299,9 +412,11 @@ def regenerate(project_root: Path) -> None:
     if "chapters" in chapters_data:
         chapters = chapters_data["chapters"]
         mode = chapters_data.get("mode", "zh_only")
+        links = chapters_data.get("sidebar_links", [])
     else:
         chapters = chapters_data
         mode = "zh_only"
+        links = []
     if not chapters:
         print("❌ chapters.json 中沒有章節資料", file=sys.stderr)
         raise SystemExit(1)
@@ -320,17 +435,30 @@ def regenerate(project_root: Path) -> None:
 
     style = load_json(style_file) if style_file.exists() else {}
 
-    # Generate index.mdx
-    index_content = generate_index(chapters, style, mode=mode, hero_image=project_root / "docs/src/assets/hero.jpg")
-    index_file.parent.mkdir(parents=True, exist_ok=True)
-    index_file.write_text(index_content, encoding="utf-8")
-    print(f"✓ 已產生首頁: {index_file}")
+    if rewrite_home or not index_file.is_file() or is_generated_home(index_file.read_text(encoding="utf-8")):
+        index_content = generate_index(
+            chapters,
+            style,
+            mode=mode,
+            hero_image=project_root / "docs/src/assets/hero.jpg",
+            covers=find_covers(project_root, chapters),
+            links=links,
+        )
+        index_file.parent.mkdir(parents=True, exist_ok=True)
+        index_file.write_text(stamp_home(index_content), encoding="utf-8")
+        print(f"✓ 已產生首頁: {index_file}")
+    else:
+        print(f"ℹ 首頁已手動改過，保留不動（要重新產生請加 --home）: {index_file}")
 
     # Update astro.config.mjs sidebar + site/base
     if astro_config.exists():
         original = astro_config.read_text(encoding="utf-8")
         try:
-            updated = update_astro_sidebar(original, chapters, mode=mode)
+            if HAND_BUILT_MENU in original:
+                print("ℹ 側邊欄由 docs/build/sidebar.mjs 產生，保留不動")
+                updated = original
+            else:
+                updated = update_astro_sidebar(original, chapters, mode=mode, links=links)
         except SidebarPatchError as exc:
             print(f"❌ {exc}：{astro_config}", file=sys.stderr)
             raise SystemExit(1) from exc
@@ -350,8 +478,14 @@ def regenerate(project_root: Path) -> None:
         print(f"  /{slug}/ → {section['title']}")
 
 
-def main() -> None:
-    regenerate(PROJECT_ROOT)
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="依 chapters.json 產生首頁 index.mdx 與 astro.config.mjs 的側邊欄；網站程式頁的連結寫在 sidebar_links。"
+        "手動改過的首頁會保留不動。"
+    )
+    parser.add_argument("--home", action="store_true", help="連手動改過的首頁也重新產生")
+    args = parser.parse_args(argv)
+    regenerate(PROJECT_ROOT, rewrite_home=args.home)
 
 
 if __name__ == "__main__":

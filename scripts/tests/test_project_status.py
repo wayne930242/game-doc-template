@@ -79,3 +79,15 @@ def test_claude_hook_flag_wraps_status_as_session_start_json() -> None:
 
     assert payload["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert "glossary.json" in payload["hookSpecificOutput"]["additionalContext"]
+
+
+def test_unrecognized_and_missing_statuses_are_listed(project: Path):
+    data = _chapters(["completed", "blocked", "completed"])
+    del data["chapters"][2]["status"]
+    _write(ps.PROGRESS_PATHS["full"], data)
+
+    text = ps.status_text()
+
+    assert "unrecognized status (2):" in text
+    assert "章1 (c1.md) [status: blocked]" in text
+    assert "章2 (c2.md) [status: (missing)]" in text

@@ -33,6 +33,17 @@ def _link_or_copy(source: str, target: str) -> str:
         return shutil.copy2(source, target)
 
 
+def _ignore_project_content(directory: str, names: list[str]) -> set[str]:
+    """Leave out the project's own pages and search cases: the fixture brings one page and no terms.
+
+    Program pages such as a character sheet go too, because they can read the project's text.
+    """
+    ignored = {"node_modules", "dist", ".astro", "verify-cases.json"}
+    if Path(directory) in (ROOT / "docs/src/content/docs", ROOT / "docs/src/pages"):
+        ignored.update(names)
+    return ignored.intersection(names)
+
+
 def test_completion_cli_runs_real_navigation_build_and_search(tmp_path: Path) -> None:
     bun = completion.find_bun()
     node_modules = ROOT / "docs/node_modules"
@@ -43,7 +54,7 @@ def test_completion_cli_runs_real_navigation_build_and_search(tmp_path: Path) ->
     shutil.copytree(
         ROOT / "docs",
         tmp_path / "docs",
-        ignore=shutil.ignore_patterns("node_modules", "dist", ".astro"),
+        ignore=_ignore_project_content,
     )
     shutil.copytree(
         node_modules,
@@ -51,14 +62,27 @@ def test_completion_cli_runs_real_navigation_build_and_search(tmp_path: Path) ->
         symlinks=True,
         copy_function=_link_or_copy,
     )
-    for filename in (
-        "chapters.json",
-        "glossary.json",
-        "glossary.schema.json",
-        "style-decisions.json",
-        "style-decisions.schema.json",
-    ):
+    for filename in ("glossary.schema.json", "style-decisions.schema.json"):
         shutil.copy2(ROOT / filename, tmp_path / filename)
+    _write_json(tmp_path / "glossary.json", {"_meta": {"description": "Integration fixture.", "updated": ""}})
+    _write_json(tmp_path / "style-decisions.json", {"_meta": {"description": "Integration fixture.", "updated": ""}})
+    _write_json(
+        tmp_path / "chapters.json",
+        {
+            "source": "data/markdown/YOUR-RULEBOOK_pages.md",
+            "output_dir": "docs/src/content/docs",
+            "mode": "zh_only",
+            "chapters": {
+                "example-section": {
+                    "title": "範例",
+                    "order": 1,
+                    "files": {
+                        "index": {"title": "範例章節", "description": "完整內容", "pages": [1, 2], "order": 0}
+                    },
+                }
+            },
+        },
+    )
 
     source = tmp_path / "data/markdown/YOUR-RULEBOOK_pages.md"
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +146,6 @@ def test_completion_cli_runs_real_navigation_build_and_search(tmp_path: Path) ->
     report = json.loads(result.stdout)
     assert report["ok"] is True
     assert report["progress_file"] == str(tmp_path / alternate_progress)
-    assert len(report["checks"]) == 7
+    assert len(report["checks"]) == 9
     assert (tmp_path / "docs/dist/index.html").is_file()
     assert (tmp_path / "docs/dist/pagefind/pagefind.js").is_file()

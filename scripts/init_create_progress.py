@@ -23,6 +23,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chapters", type=Path, default=DEFAULT_CHAPTERS)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--force", action="store_true", help="Overwrite output file if it exists.")
+    parser.add_argument(
+        "--add-missing",
+        action="store_true",
+        help="Keep the existing file and append only the chapters it does not list yet (a new book midway).",
+    )
     parser.add_argument("--json", action="store_true", help="Print generated payload as JSON.")
     return parser.parse_args()
 
@@ -131,13 +136,29 @@ def build_progress(config: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def add_missing(progress: dict[str, Any], fresh: dict[str, Any]) -> int:
+    """Append the chapters of `fresh` that `progress` does not list; returns how many."""
+    known = {chapter["file"] for chapter in progress["chapters"]}
+    added = [chapter for chapter in fresh["chapters"] if chapter["file"] not in known]
+    progress["chapters"] += added
+    progress["_meta"] = progress.get("_meta", {}) | {"updated": now_date(), "total_chapters": len(progress["chapters"])}
+    return len(added)
+
+
 def main() -> None:
     args = parse_args()
     chapters_path = args.chapters if args.chapters.is_absolute() else PROJECT_ROOT / args.chapters
     output_path = args.output if args.output.is_absolute() else PROJECT_ROOT / args.output
 
+    if output_path.exists() and args.add_missing:
+        payload = json.loads(output_path.read_text(encoding="utf-8"))
+        count = add_missing(payload, build_progress(load_chapters(chapters_path)))
+        output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"✓ added {count} chapters: {output_path}")
+        return
+
     if output_path.exists() and not args.force:
-        raise SystemExit(f"❌ output exists: {output_path} (use --force to overwrite)")
+        raise SystemExit(f"❌ output exists: {output_path} (use --add-missing to append new chapters, --force to overwrite)")
 
     config = load_chapters(chapters_path)
     payload = build_progress(config)

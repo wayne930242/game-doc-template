@@ -109,14 +109,18 @@ def uncommitted_docs_count(root: Path) -> int:
     """Count modified or untracked .md/.mdx files under the docs content dir; 0 outside git."""
     try:
         result = subprocess.run(
-            ["git", "status", "--short", "-uall", "--", DOCS_CONTENT_DIR],
-            capture_output=True, text=True, cwd=root, timeout=10,
+            # Default quotePath renders Chinese filenames as quoted escapes, hiding their suffix.
+            ["git", "-c", "core.quotePath=false", "status", "--short", "-uall", "--", DOCS_CONTENT_DIR],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root, timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired):
         return 0
     if result.returncode != 0:
         return 0
-    return sum(1 for line in result.stdout.splitlines() if line.strip().lower().endswith((".md", ".mdx")))
+    # Paths with spaces stay quoted even with quotePath=false.
+    return sum(
+        1 for line in result.stdout.splitlines() if line.strip().rstrip('"').lower().endswith((".md", ".mdx"))
+    )
 
 
 def warn_if_checkpoint_skipped() -> None:

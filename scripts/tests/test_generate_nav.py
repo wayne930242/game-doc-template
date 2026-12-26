@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import generate_nav as gn
@@ -349,7 +351,7 @@ def _assert_sidebar_patched(result: str) -> None:
     assert "autogenerate: { directory: 'combat' }" in result
     # The match must stop at the sidebar array's own `],`.
     assert "plugins: [starlightAutoSidebar()]," in result
-    assert "customCss: ['./src/styles/custom.css']," in result
+    assert "customCss: ['./src/styles/custom.css'" in result
     assert result.rstrip().endswith("});")
     assert result.count("integrations: [") == 1
 
@@ -377,6 +379,27 @@ class TestUpdateAstroSidebar:
         assert result != config_text
         _assert_sidebar_patched(result)
 
+    def test_replaces_nested_groups_whole(self):
+        nested = POPULATED_CONFIG.replace(
+            "autogenerate: { directory: 'legacy' },",
+            "items: [\n\t\t\t\t\t\t{ label: '舊頁', slug: 'legacy' },\n\t\t\t\t\t],",
+        )
+        assert gn.update_astro_sidebar(nested, SAMPLE_CHAPTERS) == gn.update_astro_sidebar(
+            POPULATED_CONFIG, SAMPLE_CHAPTERS
+        )
+
+    def test_extra_links_survive_a_rerun(self):
+        links = [{"label": "填寫角色卡", "link": "/character-sheet/"}]
+        once = gn.update_astro_sidebar(COLLAPSED_CONFIG, SAMPLE_CHAPTERS, links=links)
+        assert 'link: "/character-sheet/",' in once
+        _assert_sidebar_patched(once)
+        assert once == gn.update_astro_sidebar(once, SAMPLE_CHAPTERS, links=links)
+
+    def test_help_changes_nothing(self, monkeypatch):
+        monkeypatch.setattr(gn, "regenerate", lambda root: pytest.fail("--help regenerated the site"))
+        with pytest.raises(SystemExit):
+            gn.main(["--help"])
+
     def test_result_is_idempotent(self):
         once = gn.update_astro_sidebar(COLLAPSED_CONFIG, SAMPLE_CHAPTERS)
         twice = gn.update_astro_sidebar(once, SAMPLE_CHAPTERS)
@@ -399,3 +422,190 @@ class TestGenerateIndexHeadTitle:
         result = gn.generate_index(chapters, style)
         frontmatter = result.split("---")[1]
         assert "head:\n  - tag: title\n    content: My Game\n" in frontmatter
+
+
+TEMPLATE_CONFIG = (
+    "export default defineConfig({\n"
+    "\tmarkdown: {\n"
+    "\t\tsmartypants: false,\n"
+    "\t},\n"
+    "\tintegrations: [],\n"
+    "});\n"
+)
+
+MANUAL_SITE_BASE_CONFIG = (
+    "export default defineConfig({\n"
+    "\tintegrations: [],\n"
+    "  site: 'https://someone.github.io',\n"
+    "  base: '/my-repo',\n"
+    "});\n"
+)
+
+
+class TestDeploymentBasePath:
+    def test_empty_when_deployment_unset(self):
+        assert gn.deployment_base_path({}) == ""
+
+    def test_empty_when_target_root_even_with_stale_base_path(self):
+        style = {"deployment": {"target": "root", "base_path": "/old-repo"}}
+        assert gn.deployment_base_path(style) == ""
+
+    def test_normalizes_leading_and_trailing_slashes(self):
+        style = {"deployment": {"target": "github-pages", "base_path": "my-repo/"}}
+        assert gn.deployment_base_path(style) == "/my-repo"
+
+
+class TestUpdateAstroSiteBase:
+    GH_STYLE = {
+        "deployment": {"target": "github-pages", "base_path": "/my-repo"},
+        "repository": {"url": "https://github.com/someone/my-repo"},
+    }
+
+    def test_inserts_site_and_base_for_github_pages(self):
+        result = gn.update_astro_site_base(TEMPLATE_CONFIG, self.GH_STYLE)
+
+        assert "\tsite: 'https://someone.github.io',\n" in result
+        assert "\tbase: '/my-repo',\n" in result
+
+    def test_rewrites_existing_generated_block_without_duplicates(self):
+        once = gn.update_astro_site_base(TEMPLATE_CONFIG, self.GH_STYLE)
+        renamed = {
+            "deployment": {"target": "github-pages", "base_path": "/renamed"},
+            "repository": {"url": "https://github.com/someone/renamed"},
+        }
+
+        twice = gn.update_astro_site_base(once, renamed)
+
+        assert twice.count("site:") == 1
+        assert twice.count("base:") == 1
+        assert "base: '/renamed'" in twice
+        assert "/my-repo" not in twice
+
+    def test_strips_generated_block_when_target_root(self):
+        once = gn.update_astro_site_base(TEMPLATE_CONFIG, self.GH_STYLE)
+
+        stripped = gn.update_astro_site_base(once, {"deployment": {"target": "root"}})
+
+        assert "site:" not in stripped
+        assert "base:" not in stripped
+
+    def test_writes_base_only_and_warns_when_repository_url_unusable(self, capsys):
+        style = {"deployment": {"target": "github-pages", "base_path": "/my-repo"}}
+
+        result = gn.update_astro_site_base(TEMPLATE_CONFIG, style)
+
+        assert "\tbase: '/my-repo',\n" in result
+        assert "site:" not in result
+        assert "repository.url" in capsys.readouterr().err
+
+    def test_never_duplicates_manually_placed_site_base(self, capsys):
+        # A hand-edited/reformatted site/base block does not match the generated
+        # pattern; inserting a second pair would leave duplicate JS object keys.
+        result = gn.update_astro_site_base(MANUAL_SITE_BASE_CONFIG, self.GH_STYLE)
+
+        assert result == MANUAL_SITE_BASE_CONFIG
+        assert result.count("site:") == 1
+        assert capsys.readouterr().err
+
+    def test_warns_when_stale_base_cannot_be_stripped(self, capsys):
+        result = gn.update_astro_site_base(
+            MANUAL_SITE_BASE_CONFIG, {"deployment": {"target": "root"}}
+        )
+
+        assert result == MANUAL_SITE_BASE_CONFIG
+        assert capsys.readouterr().err
+
+    def test_nested_and_commented_keys_do_not_block_the_top_level_base(self, capsys):
+        config = TEMPLATE_CONFIG.replace(
+            "integrations: []",
+            "// base: '/c',\n\t/*\n\tsite: 'x',\n\t*/\n\tintegrations: [plug({\n\t\tbase: '/x',\n\t\tnote: 'a } b',\n\t})]",
+        )
+        assert "plug" in config
+
+        result = gn.update_astro_site_base(config, self.GH_STYLE)
+
+        assert result.startswith("export default defineConfig({\n\tsite: 'https://someone.github.io',\n\tbase: '/my-repo',\n")
+        assert "\t\tbase: '/x',\n" in result
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize("line", ["base: \"/hand\"", "'base': '/hand'", "base"])
+    def test_top_level_base_after_nested_options_is_hand_managed(self, line, capsys):
+        config = TEMPLATE_CONFIG.replace("});", f"\t{line},\n}});")
+
+        assert gn.update_astro_site_base(config, self.GH_STYLE) == config
+        assert capsys.readouterr().err
+
+    def test_hand_managed_site_keeps_its_value_and_gets_base(self):
+        config = TEMPLATE_CONFIG.replace("});", "\tsite: 'https://books.example',\n});")
+
+        result = gn.update_astro_site_base(config, self.GH_STYLE)
+
+        assert result.count("site:") == 1
+        assert "https://books.example" in result
+        assert "\tbase: '/my-repo',\n" in result
+
+
+class TestHomePage:
+    CHAPTERS = {
+        "core": {"title": "核心規則", "order": 1, "files": {"index": {"order": 0, "description": "所有規則", "pages": [1, 2]}}},
+        "gm": {"title": "主持人指南", "order": 2, "files": {"index": {"order": 0, "description": "主持建議", "pages": [1, 2]}}},
+        "extras": {"title": "附錄", "order": 3, "files": {"index": {"order": 0, "description": "表格", "pages": [3, 4]}}},
+    }
+    STYLE = {
+        "home": {
+            "start": {"title": "創造角色", "link": "/core/characters/"},
+            "common": [{"title": "動作", "link": "/core/moves/", "description": "擲骰與“結果”"}],
+            "sections": {"core": "玩家要看的 {一切}"},
+        }
+    }
+    LINKS = [{"label": "填寫角色卡", "link": "/character-sheet/", "description": "可以列印"}]
+
+    def project(self, root):
+        for name, data in {"chapters.json": {"chapters": self.CHAPTERS, "sidebar_links": self.LINKS}, "style-decisions.json": self.STYLE}.items():
+            (root / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        covers = root / "docs/src/assets/covers"
+        covers.mkdir(parents=True)
+        for name in ("core.webp", "gm.png"):
+            (covers / name).write_bytes(b"x")
+        (root / "docs/astro.config.mjs").write_text(COLLAPSED_CONFIG, encoding="utf-8")
+        gn.regenerate(root)
+        return root / "docs/src/content/docs/index.mdx"
+
+    def test_shelf_then_other_sections_then_common_pages_then_tools(self, tmp_path):
+        text = self.project(tmp_path).read_text(encoding="utf-8")
+        assert "import cover1 from '../../assets/covers/core.webp';\nimport cover2 from '../../assets/covers/gm.png';" in text
+        assert '<a href="/core/"><Image src={cover1} alt="" /><strong>核心規則</strong><small>玩家要看的 &#123;一切}</small></a>' in text
+        assert [line for line in text.splitlines() if line.startswith("## ")][:5] == ["## 內容簡介", "## 書籍", "## 其他內容", "## 遊戲時常查", "## 工具"]
+        assert "    - text: 創造角色\n      link: /core/characters/" in text
+        assert "    - text: 填寫角色卡\n      link: /character-sheet/\n      icon: pencil" in text
+
+    def test_base_path_reaches_every_link(self):
+        style = self.STYLE | {"deployment": {"target": "blog", "base_path": "/books/demo"}}
+        text = gn.generate_index(self.CHAPTERS, style, links=self.LINKS)
+        assert 'href="/books/demo/core/moves/"' in text and 'href="/books/demo/character-sheet/"' in text
+        assert 'href="/c' not in text
+
+    def test_an_edited_page_is_kept_until_asked_for(self, tmp_path):
+        page = self.project(tmp_path)
+        generated = page.read_text(encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert page.read_text(encoding="utf-8") == generated
+
+        page.write_text(generated.replace("所有規則", "").replace("## 書籍", "## 規則與案件"), encoding="utf-8")
+        edited = page.read_text(encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert page.read_text(encoding="utf-8") == edited
+        gn.regenerate(tmp_path, rewrite_home=True)
+        assert page.read_text(encoding="utf-8") == generated
+
+    def test_the_shipped_placeholder_is_replaced(self):
+        assert gn.is_generated_home(gn.INDEX_FILE.read_text(encoding="utf-8"))
+        assert not gn.is_generated_home("---\ntitle: 我的首頁\n---\n")
+
+    def test_a_hand_built_menu_is_kept(self, tmp_path):
+        self.project(tmp_path)
+        config = tmp_path / "docs/astro.config.mjs"
+        own = "import { sidebar } from './build/sidebar.mjs';\n" + COLLAPSED_CONFIG.replace("sidebar: [],", "sidebar,")
+        config.write_text(own, encoding="utf-8")
+        gn.regenerate(tmp_path)
+        assert "sidebar," in config.read_text(encoding="utf-8")

@@ -14,16 +14,21 @@ from _term_lib import (
     DEFAULT_GLOSSARY_SCHEMA,
     INDEX_CACHE,
     PROJECT_ROOT,
+    approved_translations,
     build_corpus,
     count_terms_batch,
     extract_candidates,
+    find_forbidden_spans,
     is_managed_term,
+    list_markdown_files,
     load_glossary,
     load_json,
     resolve_root,
     save_json,
 )
 from jsonschema import Draft202012Validator
+
+SOURCE_ROOT = PROJECT_ROOT / "data" / "source"
 
 
 def parse_args() -> argparse.Namespace:
@@ -107,8 +112,21 @@ def main() -> None:
         if total == 0:
             missing_terms.append({"term": term})
 
+    # Translated pages no longer hold the source terms; their untranslated copies in data/source/ do.
+    if missing_terms and SOURCE_ROOT.is_dir():
+        sources = {path.as_posix(): path.read_text(encoding="utf-8") for path in list_markdown_files(SOURCE_ROOT)}
+        names = {item["term"]: [item["term"], glossary[item["term"]].get("original_term")] for item in missing_terms}
+        kept = count_terms_batch(sources, list(dict.fromkeys(name for pair in names.values() for name in pair if name)))
+        missing_terms = [
+            item for item in missing_terms if not any(kept.get(name, (0, {}))[0] for name in names[item["term"]] if name)
+        ]
+
+    translations = approved_translations(glossary)
     for forbidden, parent_term in forbidden_map.items():
-        bad_total, bad_files = batch_results.get(forbidden, (0, {}))
+        _, hit_files = batch_results.get(forbidden, (0, {}))
+        counts = {rel: len(find_forbidden_spans(corpus[rel], forbidden, translations)) for rel in hit_files}
+        bad_files = {rel: count for rel, count in counts.items() if count}
+        bad_total = sum(bad_files.values())
         if bad_total > 0:
             forbidden_hits.append(
                 {

@@ -1,6 +1,6 @@
 # Targeted refiner
 
-After failed review, send located blocks and enough neighboring context for repair, not the whole chapter for local findings.
+For findings that `wave.py finish` could not apply, send located blocks and enough neighboring context for repair, not the whole chapter for local findings.
 
 ```text
 Source: <ABSOLUTE_TARGET_FILE>

@@ -112,6 +112,20 @@ uv run python scripts/generate_nav.py
 
 `SITE_CONFIG` 的其他欄位（`defaultLocale`、`localeLabel`、`allowIndexing`）仍直接在 `docs/astro.config.mjs` 調整。
 
+### 首頁
+
+首頁依序是書籍封面架（沒有封面的章節改用卡片）、「遊戲時常查」、「工具」，最後是版權與製作名單。內容來自 `style-decisions.json`，改完後重新產生：
+
+```bash
+uv run python scripts/style_decisions.py set-home \
+  --start "創造角色|/core/characters/" \
+  --section "core:玩家需要的所有規則" \
+  --common "基本動作|/core/moves/|擲骰與結果"
+uv run python scripts/generate_nav.py
+```
+
+工具頁（角色卡等）列在 `chapters.json` 的 `sidebar_links`，會排在側邊欄最下面，也不會出現在規則的「上一頁／下一頁」。直接修改 `index.mdx` 也可以：手動改過的首頁不會再被覆寫，要重新產生時加上 `--home`。
+
 ### 圖片資源
 
 | 檔案       | 位置                       | 說明                        |
@@ -119,7 +133,12 @@ uv run python scripts/generate_nav.py
 | 背景圖     | `docs/public/bg.jpg`       | 1920x1080，深色低對比度為佳 |
 | 社群分享圖 | `docs/public/og-image.jpg` | 1200x630                    |
 | 首頁主圖   | `docs/src/assets/hero.jpg` | 560x560，會裁切成圓形       |
-| 網站圖示   | `docs/public/favicon.svg`  | 32x32                       |
+| 書籍封面   | `docs/src/assets/covers/<頂層 slug>.webp` | 510x660，有封面的書會排進首頁書架 |
+| 分頁圖示   | `docs/public/favicon.svg`  | 32x32，請換成這個網站專屬的圖案 |
+
+`uv run python scripts/make_cover.py data/pdfs/<name>.pdf <slug>` 可以把 PDF 第一頁存成書籍封面。
+
+書中的大圖點一下會在同一頁放大，可以縮放、拖曳與左右換圖；同一段落裡的多張圖會並排。圖說、把小圖放在文字旁等寫法見 `.agents/rules/docs-conventions.md`。
 
 ### 背景圖設定
 
@@ -211,7 +230,8 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
    5. `uv run python scripts/split_chapters.py --init`
    6. 編輯 `chapters.json`（設定章節與頁碼範圍；長章節優先用來源子標題或巢狀路徑切分，避免 `1`、`2`、`3` 這類無語意命名）
    7. `uv run python scripts/split_chapters.py`  
-      產出檔案到 `docs/src/content/docs/`。
+      產出檔案到 `docs/src/content/docs/`。已經翻譯的頁面會保留，不會被原文覆寫。
+   8. 想在網站上標示原書頁碼時，在 `chapters.json` 加上 `page_offset`（PDF 頁碼減去書上印的頁碼；`uv run python scripts/page_marks.py offset data/pdfs/your-rulebook.pdf` 可推算）。內文會在原書換頁處標出頁碼，右下角顯示目前頁碼，讀者可以隱藏。不設定就不顯示。
 
 4. 術語預處理
    原則：`glossary.json` 是唯一術語來源，先定義再翻譯，避免同詞多譯。  
@@ -221,10 +241,10 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 
 5. 執行翻譯（套用術語表）
    翻譯時以 `glossary.json` 優先，並保留 Markdown 結構。原理：翻譯不是逐句自由發揮，而是「內容翻譯 + 術語套版」。
-   - `translate`：首次執行會建立可重用的全文與各章摘要，之後以每波最多 3 個隔離草稿並行翻譯。各章先做程式化結構檢查，再進行一次語義審查；最後依章序寫回、更新進度並自動繼續。所有章節完成且通過一致性與完整性檢查後，自動重建導覽並產生已驗證搜尋功能的 `docs/dist/` 網站。
+   - `translate`：首次執行會建立可重用的全文與各章摘要，之後以 `scripts/wave.py` 分批翻譯（預設每波 3 章，審校時可以先開始下一波）。各章先做程式化結構檢查，再進行一次語義審查；審校修正由腳本套用，重複出現的句子統一譯法，最後依章序寫回、更新進度並自動繼續。原文保留在 `data/source/`，待確認的譯名與原書疑似錯誤整理在 `data/notes/`。所有章節完成且通過一致性與完整性檢查後，自動重建導覽並產生已驗證搜尋功能的 `docs/dist/` 網站。
 
 6. 修正頁碼參照  
-   翻譯完成後執行 `fix-ref`，把「見 12 頁」之類的列印頁碼參照轉換成內部 Markdown 連結。
+   翻譯完成後執行 `fix-ref`，把「見 12 頁」之類的列印頁碼參照轉換成內部 Markdown 連結。設定了 `page_offset` 時，大部分由 `scripts/link_page_refs.py` 自動完成；最後以 `scripts/check_site_links.py` 檢查整站連結。
 
 7. 術語校驗與完整性檢查  
    原則：翻譯後再做一次全站術語稽核，收斂不一致。  
@@ -239,6 +259,8 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 
 9. 預覽與調整樣式  
    在 `docs/` 下執行 `bun dev`，檢查頁面、目錄、連結、圖片與主題樣式。
+
+   翻譯途中或完成後要再加一本書，照 `chapter-split` 的〈Add a book midway〉進行；已有的譯文、進度與翻譯脈絡都會保留。
 
 10. 建置與部署  
     完整執行 `translate all` 時會自動重建導覽、執行 `bun run build` 並驗證搜尋索引。確認 `docs/dist/` 後部署——Public 專案優先用 GitHub Pages，需要密碼保護或私有部署則用 Vercel；也可匯出到集中放書的 host 網站。詳見〈部署〉章節。
@@ -264,9 +286,12 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
 1. 記錄部署目標並重建導覽，`generate_nav.py` 會在 `docs/astro.config.mjs` 寫入 `site` 與 `base`：
 
    ```bash
+   uv run python scripts/style_decisions.py set-repository --url "https://github.com/<owner>/<repo-name>"
    uv run python scripts/style_decisions.py set-deployment --target github-pages --base-path /<repo-name>
    uv run python scripts/generate_nav.py
    ```
+
+   **不要手動編輯 `site` 與 `base`**：手動放置的 `site`/`base` 區塊不在產生格式的位置，之後每次 `generate_nav.py` 執行都無法自動更新它（只會警告）；首頁與內文的絕對連結也只有在 `deployment` 有記錄時才會帶上 base path 前綴。`/new-project` 對 public 專案會自動完成 `set-deployment` 這一步。
 
 2. 新增 `.github/workflows/deploy.yml`：
 
@@ -313,11 +338,14 @@ Windows 使用者需啟用 `git config core.symlinks true`，並以系統管理�
            uses: actions/deploy-pages@v4
    ```
 
-3. 推送到 `main`，並啟用 Pages（Actions 來源）：
+3. 推送到 `main`，並啟用 Pages（Actions 來源）。兩種方式擇一：
 
-   ```bash
-   gh api repos/<owner>/<repo>/pages -X POST -f "build_type=workflow"
-   ```
+   - **網頁介面**：repo 的 **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
+   - **gh CLI**（若有安裝）：
+
+     ```bash
+     gh api repos/<owner>/<repo>/pages -X POST -f "build_type=workflow"
+     ```
 
 4. 之後每次推送到 `main` 都會自動重新部署，網址為 `https://<github-username>.github.io/<repo-name>/`。
 
@@ -337,9 +365,11 @@ GitHub Pages 是純靜態託管，沒有 middleware，無法做密碼保護—�
 2. 新增 `SITE_PASSWORD`，值為您想要的密碼
 3. 重新部署
 
-未設定此變數則不啟用保護。
+未設定此變數則不啟用保護，整個網站公開。
 
-> **已知風險（刻意保留）**：`middleware.ts` 會放行社群平台爬蟲的 User-Agent（`facebookexternalhit`、`Twitterbot`、`Slackbot` 等），以便分享連結時能產生 OG 預覽。這代表任何人只要偽造 User-Agent（例如 `curl -A Twitterbot`）即可完整繞過密碼閘道。因此此功能**不是安全邊界**，僅能阻擋隨手點入的訪客，請勿用來保護機密或未授權散布的內容。若需要真正的存取控制，請改用平台層級的驗證（例如 Vercel Authentication）或不要公開部署。
+設定後，書頁、書中圖片與搜尋索引都要密碼。分享連結時仍會顯示預覽：建置時另外為每頁產生只含標題、簡介與預覽圖的 `/_preview/` 頁面，`middleware.ts` 把社群爬蟲（`facebookexternalhit`、`Twitterbot`、`Slackbot` 等）導到那裡。User-Agent 可以偽造，所以這些資訊等於公開；不想讓人看到的內容不要寫進頁面簡介或預覽圖。更改密碼或第一次設定後都要重新部署。
+
+預覽圖放在 `docs/public/og-image.jpg`（也可用 `.png` 或 `.webp`）。網站網址取自 `astro.config.mjs` 的 `site`，沒有設定時用 Vercel 提供的網域；兩者都沒有時不會加上預覽圖。
 
 ### 匯出到 host 網站（可選）
 
@@ -429,7 +459,7 @@ python3 <template>/tools/compare_blog_export.py <baseline-dist> <dir> --base /bo
 **Vercel 舊站**：確認書已在 host 網站上線後，刪除舊的 Vercel 專案（舊網址隨之失效），並在書站 repo 移除舊的密碼閘門：
 
 ```bash
-git rm middleware.ts api/site-auth.ts vercel.json
+git rm middleware.ts api/site-auth.ts lib/site-auth-shared.ts lib/social-preview.ts vercel.json
 git commit -m "chore: remove the old Vercel password gate"
 git push
 ```

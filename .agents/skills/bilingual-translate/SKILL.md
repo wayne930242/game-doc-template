@@ -44,6 +44,7 @@ Gate: `bilingual_prep.py` exits 0 and each draft contains `<!-- TODO: 翻譯 -->
 ### 4. Fill and write back
 Insert `uv run python scripts/translate_brief.py <DRAFT_FILE> --reference-only` output into each filler prompt as `<GLOSSARY_AND_STYLE>`.
 Dispatch the wave together after all commands exit 0; collect every return before changing shared state.
+Add names the user should confirm to `data/notes/terms-to-confirm.md` and suspected book errors to `data/notes/book-errors.md`, in Traditional Chinese.
 Group shared questions and revalidate affected drafts; failures block only those chapters.
 Require `self_review_pass: true`, then write successful drafts in chapter order to their bilingual destinations; only then mark each completed.
 ```bash

@@ -346,3 +346,62 @@ def test_schema_rejects_unknown_translation_field():
     errors = sdl.validate_style_decisions_payload(payload, schema)
 
     assert errors
+
+
+def test_cmd_set_deployment_writes_target_and_base_path(tmp_path):
+    style_path = tmp_path / "style-decisions.json"
+    _seed_style(style_path)
+
+    args = argparse.Namespace(
+        style=style_path, schema=SCHEMA_PATH, target="github-pages", base_path="/my-repo"
+    )
+    sd.cmd_set_deployment(args)
+
+    payload = json.loads(style_path.read_text(encoding="utf-8"))
+    assert payload["deployment"] == {"target": "github-pages", "base_path": "/my-repo"}
+
+
+def test_cmd_set_deployment_requires_at_least_one_field(tmp_path):
+    style_path = tmp_path / "style-decisions.json"
+    _seed_style(style_path)
+
+    args = argparse.Namespace(style=style_path, schema=SCHEMA_PATH, target=None, base_path=None)
+    with pytest.raises(SystemExit):
+        sd.cmd_set_deployment(args)
+
+
+def test_page_text_engine_opendataloader_accepted_by_schema(tmp_path):
+    # The CLI offers "opendataloader" (the project's default PDF engine); the
+    # schema must accept everything the CLI offers, globally and per document.
+    style_path = tmp_path / "style-decisions.json"
+    _seed_style(style_path)
+
+    sd.merge_and_save(
+        style_path, SCHEMA_PATH, {"document_format": {"page_text_engine": "opendataloader"}}
+    )
+    sd.merge_and_save(
+        style_path,
+        SCHEMA_PATH,
+        {"document_format": {"documents": {"Rulebook": {"page_text_engine": "opendataloader"}}}},
+    )
+
+
+def test_set_home(tmp_path, monkeypatch, capsys):
+    style_path = tmp_path / "style-decisions.json"
+    monkeypatch.setattr("sys.argv", [
+        "style_decisions.py", "--style", str(style_path), "--schema", str(SCHEMA_PATH), "set-home",
+        "--start", "創造角色|/core/characters/", "--common", "動作|/core/moves/|擲骰", "--common", "裝備|/core/gear/",
+        "--section", "core:玩家要看的一切",
+    ])
+    sd.main()
+    home = json.loads(style_path.read_text(encoding="utf-8"))["home"]
+    assert home == {
+        "start": {"title": "創造角色", "link": "/core/characters/"},
+        "common": [{"title": "動作", "link": "/core/moves/", "description": "擲骰"}, {"title": "裝備", "link": "/core/gear/"}],
+        "sections": {"core": "玩家要看的一切"},
+    }
+
+
+def test_set_home_rejects_a_page_without_a_route():
+    with pytest.raises(argparse.ArgumentTypeError):
+        sd.parse_home_page("動作|core/moves")

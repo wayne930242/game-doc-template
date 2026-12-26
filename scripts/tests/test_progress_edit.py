@@ -113,3 +113,13 @@ def test_completion_is_quiet_within_one_batch(monkeypatch, tmp_path: Path, capsy
     _complete(monkeypatch, tmp_path, progress)
 
     assert "尚未 commit" not in capsys.readouterr().err
+
+
+def test_uncommitted_count_includes_chinese_and_spaced_filenames(tmp_path: Path):
+    _docs_repo(tmp_path, 1)
+    docs = tmp_path / "docs" / "src" / "content" / "docs"
+    (docs / "戰鬥.md").write_text("內容", encoding="utf-8")
+    (docs / "戰鬥 規則.mdx").write_text("內容", encoding="utf-8")
+    (docs / "notes.txt").write_text("skip", encoding="utf-8")
+
+    assert progress_edit.uncommitted_docs_count(tmp_path) == 3

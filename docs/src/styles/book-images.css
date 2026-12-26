@@ -1,0 +1,240 @@
+/* The book's pictures. build/book-images.mjs wraps every large picture in a.book-image, which enlarges it on the same page.
+   No width here: the browser takes it from the width attribute and keeps the space free before the image
+   loads, or late images would push down the heading a link has just jumped to.
+
+   In a content page:
+   - a picture in its own paragraph is centered; an *italic line* right below it is its caption;
+   - several pictures in one paragraph stand side by side;
+   - <div class="book-side"> … </div> around a picture (blank lines inside) puts it beside the text;
+     "book-side tall" for a tall, narrow illustration, which headings and boxes may stand next to;
+     add "left" for the left side; a phone shows a tall one centered, above the text;
+   - <div class="no-zoom"> … </div> keeps a picture from opening on click. */
+
+.sl-markdown-content .book-image {
+	display: block;
+	width: fit-content;
+	max-width: 100%;
+	margin-inline: auto;
+	cursor: zoom-in;
+}
+
+.sl-markdown-content .book-image img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	max-height: min(85vh, 48rem);
+	margin-inline: auto;
+	border-radius: 0.5rem;
+	object-fit: contain;
+}
+
+/* Several pictures in one paragraph */
+.sl-markdown-content p:has(> .book-image ~ .book-image) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 1rem;
+}
+
+.sl-markdown-content p:has(> .book-image ~ .book-image) > .book-image {
+	flex: 0 1 auto;
+	max-width: calc(50% - 0.5rem);
+	margin: 0;
+}
+
+.sl-markdown-content p:has(> .book-image ~ .book-image) img {
+	width: auto;
+	max-height: 30rem;
+}
+
+@media (max-width: 30rem) {
+	.sl-markdown-content p:has(> .book-image ~ .book-image) > .book-image {
+		max-width: 100%;
+	}
+}
+
+/* Portraits and small art beside the text, as in the book */
+.sl-markdown-content .book-side {
+	float: right;
+	width: min(40%, 16rem);
+	margin: 0.25rem 0 0.5rem 1.25rem;
+}
+
+.sl-markdown-content .book-side.left {
+	float: left;
+	margin-inline: 0 1.25rem;
+}
+
+.sl-markdown-content :is(.sl-heading-wrapper, h2, h3, h4, h5, .starlight-aside, div.book-page) {
+	clear: both;
+}
+
+/* Tall, narrow illustrations: only where the column is wide enough for text beside them */
+.sl-markdown-content .book-side.tall {
+	float: none;
+	width: auto;
+	margin: 1rem 0;
+}
+
+@media (min-width: 60rem) {
+	.sl-markdown-content:has(> .book-side.tall) {
+		display: flow-root;
+	}
+
+	.sl-markdown-content .book-side.tall {
+		float: right;
+		clear: both;
+		margin: 1.1rem 0 1rem 1.75rem;
+	}
+
+	.sl-markdown-content .book-side.tall.left {
+		float: left;
+		margin-inline: 0 1.75rem;
+	}
+
+	.sl-markdown-content .book-side.tall :is(.book-image, img) {
+		max-width: none;
+	}
+
+	.sl-markdown-content .book-side.tall img {
+		width: auto;
+		height: clamp(30rem, 45vw, 36rem);
+		max-height: none;
+	}
+
+	.sl-markdown-content .book-side.tall ~ :is(.sl-heading-wrapper, h2, h3, h4, h5, .starlight-aside, div.book-page),
+	.sl-markdown-content .book-side.tall ~ .sl-heading-wrapper :is(h2, h3, h4, h5) {
+		clear: none;
+	}
+
+	.sl-markdown-content .book-side.tall + :is(.sl-heading-wrapper, h2, h3, h4, h5) {
+		margin-top: 0.75rem;
+	}
+
+	/* Boxes, quotes and lists keep their left edge clear of the picture instead of running behind it. */
+	.sl-markdown-content .book-side.tall ~ :is(.starlight-aside, blockquote),
+	.sl-markdown-content .book-side.tall.left ~ :is(ul, ol) {
+		display: flow-root;
+	}
+}
+
+/* Caption */
+.sl-markdown-content p:has(> .book-image) + p:has(> em:only-child) {
+	margin-top: 0.5rem;
+	font-size: var(--sl-text-sm);
+	text-align: center;
+}
+
+/* The viewer over the page */
+.book-viewer {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: rgb(0 0 0 / 0.92);
+	color: #fff;
+	overflow: hidden;
+}
+
+.book-viewer::backdrop {
+	background: none;
+}
+
+.book-viewer[open] {
+	display: grid;
+	grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.book-viewer-stage {
+	display: grid;
+	place-items: center;
+	min-height: 0;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.book-viewer-stage img {
+	max-width: none; /* the script sets the size */
+	cursor: zoom-in;
+	-webkit-touch-callout: none;
+}
+
+.book-viewer.is-zoomed .book-viewer-stage,
+.book-viewer.is-zoomed .book-viewer-stage img {
+	cursor: grab;
+}
+
+.book-viewer.is-zoomed .book-viewer-stage:active img {
+	cursor: grabbing;
+}
+
+.book-viewer-caption {
+	z-index: 1;
+	max-height: 5.5rem;
+	margin: 0;
+	padding: 0.6rem 1rem 0.8rem;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: rgb(0 0 0 / 0.8);
+	font-size: 0.875rem;
+	line-height: 1.6;
+	text-align: center;
+}
+
+.book-viewer button {
+	position: absolute;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+	border: 1px solid rgb(255 255 255 / 0.35);
+	border-radius: 50%;
+	background: rgb(20 20 20 / 0.8);
+	color: #fff;
+	font-size: 1.1rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.book-viewer button:is(:hover, :focus-visible) {
+	border-color: #fff;
+	background: var(--sl-color-accent);
+}
+
+.book-viewer .book-viewer-close {
+	top: 0.75rem;
+	right: 0.75rem;
+}
+
+.book-viewer :is(.book-viewer-prev, .book-viewer-next) {
+	top: calc(50% - 1.4rem);
+	font-size: 1.8rem;
+}
+
+.book-viewer .book-viewer-prev {
+	left: 0.75rem;
+}
+
+.book-viewer .book-viewer-next {
+	right: 0.75rem;
+}
+
+:is(.book-viewer.is-single, .book-viewer.is-zoomed) :is(.book-viewer-prev, .book-viewer-next) {
+	display: none;
+}
+
+@media print {
+	.sl-markdown-content .book-image img {
+		max-height: 60vh;
+	}
+}

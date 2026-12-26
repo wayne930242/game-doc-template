@@ -6,6 +6,7 @@ Commands:
     path <source>         Create empty draft file and register it in manifest; print draft path
     chunk-path <source>   Split source at H2 boundaries into chunk drafts; print each chunk path
     writeback <source>    Write draft (or merge chunks) back to source using manifest metadata;
+                          copies the untranslated page to data/source/ first;
                           prints advisory glossary/structure warnings for the written file
     clean                 Remove all drafts for the specified skill
 
@@ -34,6 +35,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _source_pages import keep_source
 from _writeback_checks import writeback_warnings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -192,6 +194,7 @@ def cmd_writeback(source_str: str, skill: str) -> None:
     cleaned = _strip_draft_fields(content)
     abs_source = ROOT / source
     abs_source.parent.mkdir(parents=True, exist_ok=True)
+    keep_source(ROOT, source.as_posix())
     abs_source.write_text(cleaned, encoding="utf-8")
     draft.unlink()
     manifest["entries"].pop(source_str, None)
@@ -244,6 +247,7 @@ def _merge_chunks_writeback(source_str: str, entry: dict, skill: str, manifest: 
     source = Path(source_str)
     abs_source = ROOT / source
     abs_source.parent.mkdir(parents=True, exist_ok=True)
+    keep_source(ROOT, source.as_posix())
     abs_source.write_text(merged, encoding="utf-8")
 
     # Clean up chunk files

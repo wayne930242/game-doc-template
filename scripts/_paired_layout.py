@@ -45,7 +45,7 @@ def _content_digest(line: str) -> str:
 def _tree_digest(root: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*.md")):
-        digest.update(str(path.relative_to(root)).encode("utf-8"))
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(b"\0")
         digest.update(path.read_bytes())
         digest.update(b"\0")
@@ -265,7 +265,7 @@ def _anchors(source: list[str], target: list[str]) -> list[tuple[int, int]]:
 def match_chapter_paths(source_docs: Path, target_docs: Path,
                         target_pages: dict[str, tuple[int, int]]) -> dict[str, tuple[str, tuple[int, int]]]:
     """Pair renamed chapters by shared paths, then PDF page evidence."""
-    sources = {str(path.relative_to(source_docs)): path for path in source_docs.rglob("*.md")}
+    sources = {path.relative_to(source_docs).as_posix(): path for path in source_docs.rglob("*.md")}
     targets = {rel for rel in target_pages if (target_docs / rel).is_file()}
     matched = {rel: (rel, target_pages[rel]) for rel in sources.keys() & targets}
     unmatched_targets = targets - set(matched)
@@ -523,7 +523,7 @@ def derive_layout_plan(source_docs: Path, translated_docs: Path, pdf_path: Path,
     paired_paths = match_chapter_paths(source_docs, translated_docs, target_pages)
     with pymupdf.open(pdf_path) as pdf:
         for source_path in sorted(source_docs.rglob("*.md")):
-            rel = str(source_path.relative_to(source_docs))
+            rel = source_path.relative_to(source_docs).as_posix()
             if rel not in paired_paths:
                 continue
             target_rel, page_range = paired_paths[rel]

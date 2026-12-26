@@ -25,5 +25,16 @@
 	"aside.caution": "注意",
 	"aside.danger": "危險",
 	"fileTree.directory": "目錄",
-	"builtWithStarlight.label": "使用 Starlight 建置"
+	"builtWithStarlight.label": "使用 Starlight 建置",
+	"heading.anchorLabel": "「{{title}}」一節的連結",
+	"pagefind.clear_search": "清除",
+	"pagefind.load_more": "載入更多結果",
+	"pagefind.search_label": "搜尋本站",
+	"pagefind.filters_label": "篩選條件",
+	"pagefind.zero_results": "找不到「[SEARCH_TERM]」的相關結果",
+	"pagefind.many_results": "「[SEARCH_TERM]」有 [COUNT] 筆結果",
+	"pagefind.one_result": "「[SEARCH_TERM]」有 [COUNT] 筆結果",
+	"pagefind.alt_search": "找不到「[SEARCH_TERM]」，改為顯示「[DIFFERENT_TERM]」的結果",
+	"pagefind.search_suggestion": "找不到「[SEARCH_TERM]」的相關結果，請試試下列搜尋：",
+	"pagefind.searching": "正在搜尋「[SEARCH_TERM]」……"
 }

@@ -74,6 +74,15 @@
         "intro": { "type": "string" }
       }
     },
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": { "$ref": "#/$defs/homePage" },
+        "common": { "type": "array", "items": { "$ref": "#/$defs/homePage" } },
+        "sections": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
     "images": {
       "type": "object",
       "additionalProperties": false,
@@ -224,6 +233,16 @@
     "$ref": "#/$defs/decisionRecord"
   },
   "$defs": {
+    "homePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "link"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "link": { "type": "string", "pattern": "^/" },
+        "description": { "type": "string" }
+      }
+    },
     "decisionRecord": {
       "type": "object",
       "additionalProperties": false,
