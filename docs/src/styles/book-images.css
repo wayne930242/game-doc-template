@@ -6,6 +6,8 @@
    - a picture in its own paragraph is centered; an *italic line* right below it is its caption;
    - several pictures in one paragraph stand side by side;
    - <div class="book-side"> … </div> around a picture (blank lines inside) puts it beside the text;
+     "book-side tall" for a tall, narrow illustration, which headings and boxes may stand next to;
+     add "left" for the left side; a phone shows a tall one centered, above the text;
    - <div class="no-zoom"> … </div> keeps a picture from opening on click. */
 
 .sl-markdown-content .book-image {
@@ -59,8 +61,62 @@
 	margin: 0.25rem 0 0.5rem 1.25rem;
 }
 
+.sl-markdown-content .book-side.left {
+	float: left;
+	margin-inline: 0 1.25rem;
+}
+
 .sl-markdown-content :is(.sl-heading-wrapper, h2, h3, h4, h5, .starlight-aside, div.book-page) {
-	clear: right;
+	clear: both;
+}
+
+/* Tall, narrow illustrations: only where the column is wide enough for text beside them */
+.sl-markdown-content .book-side.tall {
+	float: none;
+	width: auto;
+	margin: 1rem 0;
+}
+
+@media (min-width: 60rem) {
+	.sl-markdown-content:has(> .book-side.tall) {
+		display: flow-root;
+	}
+
+	.sl-markdown-content .book-side.tall {
+		float: right;
+		clear: both;
+		margin: 1.1rem 0 1rem 1.75rem;
+	}
+
+	.sl-markdown-content .book-side.tall.left {
+		float: left;
+		margin-inline: 0 1.75rem;
+	}
+
+	.sl-markdown-content .book-side.tall :is(.book-image, img) {
+		max-width: none;
+	}
+
+	.sl-markdown-content .book-side.tall img {
+		width: auto;
+		height: clamp(30rem, 45vw, 36rem);
+		max-height: none;
+	}
+
+	.sl-markdown-content .book-side.tall ~ :is(.sl-heading-wrapper, h2, h3, h4, h5, .starlight-aside, div.book-page),
+	.sl-markdown-content .book-side.tall ~ .sl-heading-wrapper :is(h2, h3, h4, h5) {
+		clear: none;
+	}
+
+	.sl-markdown-content .book-side.tall + :is(.sl-heading-wrapper, h2, h3, h4, h5) {
+		margin-top: 0.75rem;
+	}
+
+	/* Boxes, quotes and lists keep their left edge clear of the picture instead of running behind it. */
+	.sl-markdown-content .book-side.tall ~ :is(.starlight-aside, blockquote),
+	.sl-markdown-content .book-side.tall.left ~ :is(ul, ol) {
+		display: flow-root;
+	}
 }
 
 /* Caption */

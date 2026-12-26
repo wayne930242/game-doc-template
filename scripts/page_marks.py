@@ -98,6 +98,24 @@ def locate(turns: Turns, keys: Sequence[str]) -> dict[int, int]:
     return out
 
 
+_PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*/page(\d{3,})_[^)]*\)")
+
+
+def _above_pictures(lines: Sequence[str], line: int, pdf_page: int) -> int:
+    """The first picture of the page when pictures stand right above its text, or else the line itself.
+
+    extract_pdf.py names a picture after its PDF page. A picture without alt text cannot carry the mark."""
+    top = line
+    for at in range(line - 1, -1, -1):
+        rest = re.sub(r"<!--.*?-->|</?div\b[^>]*>", "", lines[at]).strip()
+        pages = {int(number) for number in _PICTURE.findall(rest)}
+        if _PICTURE.sub("", rest).strip() or (pages and pages != {pdf_page}):
+            break
+        if pages and plain(lines[at]):
+            top = at
+    return top
+
+
 def _entry(printed: int, texts: Sequence[str], line: int, last: int) -> list[Any]:
     """A mark as docs/build/book-pages.mjs reads it: page, start of the line, nth later line that starts so."""
     full, start, nth = texts[line], "", 1
@@ -141,6 +159,8 @@ def page_entries(turns: Turns, source: str, page: str, offset: int) -> tuple[lis
         line = theirs[target].line
         while line < len(texts) and not texts[line]:
             line += 1
+        if line < len(texts):
+            line = _above_pictures(lines, line, pdf_page)
         if line >= len(texts) or line <= last:
             lost.append(printed)
             continue

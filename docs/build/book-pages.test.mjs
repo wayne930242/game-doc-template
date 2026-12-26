@@ -61,6 +61,13 @@ test('a page that starts with an aside is marked above its frame', () => {
 	assert.equal(lift(root, aside.children[3]), aside.children[3]);
 });
 
+test('a page that starts with a picture beside the text is marked above both', () => {
+	const value = '甲\n\n<div class="book-side tall">\n\n![高塔](a.png)\n\n</div>\n\n乙';
+	const root = parser.parse(value);
+	const picture = root.children[2];
+	assert.equal(lift(root, picture), root.children[1]);
+});
+
 test('names the book when the site holds several', () => {
 	const root = parser.parse('甲');
 	root.children[0].bookPage = 3;

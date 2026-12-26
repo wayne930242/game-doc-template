@@ -75,6 +75,19 @@ def test_repeated_headings_get_the_right_page(tmp_path: Path) -> None:
     assert marks == {"rules/index": [[1], [2, "#攻擊"], [3, "#攻擊"]]}
 
 
+def test_a_picture_at_the_top_of_a_page_stands_below_its_mark(tmp_path: Path) -> None:
+    picture = "![{}](../../assets/extracted/book/page{:03d}_img01_occ01_x0_y0_w90_h300.png)"
+    above = f'{picture.format("城門", 11)}\n\n<div class="book-side tall">\n\n{picture.format("高塔", 12)}\n\n</div>'
+    marks, _ = page_marks.build(project(tmp_path, translated=TRANSLATED.replace("![圖](a.png)", above)))
+    assert marks == {"rules/index": [[1], [2, "高塔"], [3, "#攻擊", 2]]}
+
+
+def test_a_picture_without_alt_text_leaves_the_mark_at_the_text(tmp_path: Path) -> None:
+    picture = "![](../../assets/extracted/book/page012_img01_occ01.png)"
+    marks, _ = page_marks.build(project(tmp_path, translated=TRANSLATED.replace("![圖](a.png)", picture)))
+    assert marks == {"rules/index": [[1], [2, "#攻擊"], [3, "#攻擊"]]}
+
+
 def test_nothing_is_marked_without_an_offset(tmp_path: Path) -> None:
     root = project(tmp_path, {"chapters": {"rules": {"title": "規則"}}})
     assert page_marks.build(root) == ({}, [])
